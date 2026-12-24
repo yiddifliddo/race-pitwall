@@ -328,10 +328,13 @@ and troubleshooting, in plain words. This README is the project overview.
   pass ("nought point eight one", "third", "2 seconds" for 2.4), and what was
   dropped is in the radio log. Without a key (or if Claude does not
   answer within 20 seconds, or cannot: "Checking isn't possible right now,
-  here is my data.") the app's own plan is said, never both. While the plan
-  is worked out (at most
-  those 20 seconds) the routine calls wait (the gaps, the lap time, the tyre
-  reports, the pace), so the plan is said whole and never cuts one off; the
+  here is my data.") the app's own plan is said, never both. If you go into
+  the pit lane or the car takes new damage while Claude answers, its answer
+  is dropped and the app's own plan is worked out again on the car as it is
+  now (with the repair, if there is one), with nothing said about Claude.
+  While the plan is worked out (at most those 20 seconds) the routine calls
+  wait (the gaps, the lap time, the tyre reports, the pace), so the plan is
+  said whole and never cuts one off; the
   traffic calls, flags, penalties, the box countdown and box calls, the pit
   limiter, punctures and damage still go at once. A call that waited is said
   after the plan if it is still true, and dropped if it is too old by then,

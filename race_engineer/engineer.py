@@ -585,6 +585,21 @@ class Engineer:
         """The car is in the pit lane at the latest update: nothing to ask about until the out-lap."""
         return bool(((self._last_state or {}).get("player") or {}).get("in_pit"))
 
+    def ask_situation(self) -> dict | None:
+        """What Ask Bernie looks at again when its answer is ready (bernie.situation_changes): the
+        car in the pit lane, its pit stops so far, the damage level, the repair seconds, the tyres
+        punctured and the wheels or the bodywork off, at the latest update. None before the first."""
+        st = self._last_state
+        if not st:
+            return None
+        me = st.get("player") or {}
+        own = next((r for r in st.get("cars") or [] if r.get("id") == me.get("id")), {})
+        dmg = st.get("damage") or {}
+        return {"in_pit": bool(me.get("in_pit")), "pit_stops": own.get("pit_stops"),
+                "damage": dmg.get("level"), "repair_s": dmg.get("repair_s"),
+                "punctured": list((st.get("tyres") or {}).get("punctured") or []),
+                "lost_wheels": list(dmg.get("lost_wheels") or []), "lost_bodywork": bool(dmg.get("lost_bodywork"))}
+
     def ask_lap(self) -> int | None:
         """The lap in progress at the latest update (completed laps + 1), or None before the first:
         Ask Bernie says "Box this lap" or "Box next lap" against it."""

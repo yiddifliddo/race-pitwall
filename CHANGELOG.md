@@ -339,6 +339,23 @@ While the version starts with 0, anything can still change between versions.
   waited ("held", "Ask Bernie answering") and each one dropped, and a
   "bernie" line, "quiet", says how long the calls waited and why it ended
   (`tools/radio_log.py` lists it with the Ask Bernie steps).
+- Ask Bernie no longer says a plan that no longer fits. Claude can take up
+  to 20 seconds, and until now its answer was said even if, meanwhile, you
+  had gone into the pit lane or the car had been hit. Now, when the answer
+  is ready (or the 20 seconds are up, or the call failed), the car is looked
+  at again: if since you asked it has gone into the pit lane or made a stop,
+  or has new damage (the damage level or the repair seconds up, a new
+  puncture, a wheel or the bodywork off), that answer is dropped and Bernie
+  works her own plan out again on the car as it is now, with the repair in
+  the stop when there is one to make ("Box next lap. ... Repair, 25 seconds.
+  Stop about 77 seconds."). Nothing is said about Claude: "Checking isn't
+  possible right now, here is my data." is only for a Claude call that
+  failed. In the pit lane you hear "In the pits: ask again on the out-lap.",
+  as a press there says. An answer with nothing changed is used as before.
+  The radio log has a "changed" line with what changed (and, when Claude
+  gave no answer, why), and
+  `tools/radio_log.py` lists it. Rival driver names, the model and the
+  timeouts are as they were.
 
 ### Changed
 

@@ -789,7 +789,7 @@ to is refused. At most 200 bytes.
 
 | Request | Answer |
 |---|---|
-| `{"action": "ask"}` | `200 {"ok": true, "done": true, "said": "We are checking.", "bernie": {...}}`: as the backtick key. A plan for boxing next lap is worked out (Claude's when a key is loaded, its last call failed or not, else the app's own sums; the app's own after "Checking isn't possible right now, here is my data." when Claude takes more than 20 s or its answer is unusable) and said, then "Press lock within 15 seconds to keep this plan." While checking, `done` false ("Checking already."); while a plan is on offer, it locks it as `lock` does; with no fresh data, "No data yet." |
+| `{"action": "ask"}` | `200 {"ok": true, "done": true, "said": "We are checking.", "bernie": {...}}`: as the backtick key. A plan for boxing next lap is worked out (Claude's when a key is loaded, its last call failed or not, else the app's own sums; the app's own after "Checking isn't possible right now, here is my data." when Claude takes more than 20 s or its answer is unusable; the app's own, worked out again, without those words, when the car went into the pit lane or took new damage while Claude answered) and said, then "Press lock within 15 seconds to keep this plan." While checking, `done` false ("Checking already."); while a plan is on offer, it locks it as `lock` does; with no fresh data, "No data yet." |
 | `{"action": "lock"}` | `200 {"ok": true, "done": true, "said": "Bernie's plan locked. Box next lap.", ...}` ("Box this lap." once the car is on the lap of the stop): the plan on offer is locked like any plan (the state's `guide`, key `"ask"`, name "Bernie's plan") and the pit calls follow it |
 | `{"action": "lock"}` with no plan on offer (never asked, lapsed, locked already) | `409 {"ok": false, "error": "no plan on offer", "said": "No plan on offer.", "bernie": {...}}` |
 | `{"action": "lock"}` after the plan's box lap has gone by | `409 {"ok": false, "error": "that stop has gone by", "said": "That stop has gone by: ask again.", ...}`: nothing locked, and the engineer says so |
@@ -2435,6 +2435,18 @@ the plan in force, ahead or behind at the rejoin, places gained or lost, box or 
 `bernie` line with `"what": "reworded"`, `source`, `box_lap`, `headline` (`"app"` when Claude's headline gave way
 to the app's own, else `"claude"`) and `dropped`, a list of `{"part": "headline" | "reason", "words", "why"}`
 (`tools/radio_log.py` shows each).
+
+An answer that no longer fits is dropped: when Claude's answer is ready (or the call failed, or 20 s are up)
+and since Claude was asked the car has gone into the pit lane or made a stop, or has new damage (the damage
+level or the repair seconds up by 1 s or more, a new puncture, a wheel or the bodywork off), the app's own plan
+is worked out again on the car as it is now and said with `source` `"calculated"`, without "Checking isn't
+possible right now, here is my data." (in the pit lane: "In the pits: ask again on the out-lap.", no plan). The
+radio log has a `bernie` line `"what": "changed"` with `source` (the answer dropped: `"claude"` or
+`"fallback"`), `box_lap` (its box lap), `changes` (what changed, for example `["in the pit lane"]`,
+`["damage 0 to 3", "repair 0 s to 25 s"]`, `["puncture RL"]`, `["wheel off FR", "bodywork off"]`),
+`lap_now` and `claude_why` (why Claude gave no answer, a failed call or `"no answer in 20 s"`, else null: the
+reason stays in the radio log, never said); the `answer` line after it has `why` "the car's situation changed: ..." (`tools/radio_log.py`
+shows both).
 
 While the plan is worked out (`phase` `"checking"`, at most 20 s from the moment Claude is asked) the routine
 calls wait so the plan cuts none off: the gaps, the lap time, the tyre reports and temperatures, the pace, a new

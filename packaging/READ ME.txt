@@ -247,6 +247,10 @@ START
     way to the app's own ("Box next lap. All New Mediums."). Without a key, or if
     Claude takes more than 20 seconds or cannot answer ("Checking isn't
     possible right now, here is my data."), the app's own plan is said.
+    If you go into the pit lane or the car takes new damage while Claude
+    answers, its answer is dropped and the app's own plan is worked out
+    again on the car as it is now (with the repair, if there is one),
+    with nothing said about Claude.
     While it works the plan out, the
     gaps, lap times, tyre reports and pace calls wait, so the plan never
     cuts one off; traffic, flags, penalties, the box calls, the limiter,

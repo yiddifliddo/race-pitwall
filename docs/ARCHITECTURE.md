@@ -2076,7 +2076,18 @@ Claude was asked) taken out, so the pages never say "Box next lap" while the
 voice and the lock say "Box this lap". A plan whose box lap went by before it was said (an
 event `recheck`) is worked out again once from the lap in progress, in a new
 job (a late answer to the old one is dropped); twice, `MISSED_WORDS` is said
-and nothing is offered. A lock after the box lap has gone by locks nothing (an
+and nothing is offered. An answer that no longer fits: when the first tick works
+the plan out it keeps `Engineer.ask_situation()` (the car in the pit lane, its
+pit stops, the damage level, the repair seconds, the tyres punctured, the wheels
+or the bodywork off), and every tick while Claude answers compares the car now
+with it (`situation_changes()`: in the pit lane, a stop made, the level up, the
+repair `REPAIR_RISE_S` (1 s) or more up, a new puncture, a part newly off; none
+with either not known). With any change once the answer is ready (Claude's, a
+failed call or 20 s up), `_again()` drops it (an event `changed`, its `source`
+the answer dropped, `changes` what changed, `claude_why` why Claude gave none) and works the app's own plan out
+again on this update (`ask_in_pit()`, `ask_plan()`), said as `calculated` with
+no `FALLBACK_WORDS` (they are for a failed Claude call only) and `why`
+`CHANGED_WHY`; in the pit lane `IN_PIT_WORDS`. A lock after the box lap has gone by locks nothing (an
 event `missed`; `App.lock_bernie()` says `MISSED_WORDS`). `App._bernie_tick()` logs the
 answer, gives the line its call number before handing it to the voice
 (`AskBernie.said(cid, ok)`), and the voice's terminal report for that number
@@ -2107,7 +2118,8 @@ nothing is said. Every step is a radio log line with no call (`"event":
 "bernie"`, `what` `ask`, `ignored`, `reworded` (what of Claude's words was
 dropped, below), `answer` with `source` and the figures, `quiet` (how long the
 routine calls waited while it answered, `held_s`, and why it ended, `ended`:
-the update loop's step 8), `recheck`, `lock`, `missed`, `lapse` or `switch`),
+the update loop's step 8), `recheck`, `changed` (an answer that no longer fits,
+above), `lock`, `missed`, `lapse` or `switch`),
 listed by `tools/radio_log.py`.
 
 Claude's words are checked last in `validate()` (its `context`: the payload

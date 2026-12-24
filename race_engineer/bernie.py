@@ -41,6 +41,14 @@ the car has crossed the line into the lap of the stop). A plan whose box lap wen
 worked out (Claude can take 20 s) is worked out again once from the lap in progress; a lock after
 the box lap has gone by locks nothing (MISSED_WORDS).
 
+An answer that no longer fits: when Claude's answer (or the app's own sums for a failed or late one)
+is ready, the car is looked at again (Engineer.ask_situation, situation_changes). If since Claude was
+asked it has gone into the pit lane or made a stop, or has new damage (the damage level or the repair
+seconds up, a new puncture, a wheel or the bodywork off), that answer is dropped ("changed" in the
+radio log, with what changed) and the app's own plan is worked out again on the car as it is now and
+said as the app's own, with nothing said about Claude (FALLBACK_WORDS are for a failed Claude call
+only); in the pit lane, IN_PIT_WORDS, as a press there would say.
+
 Quiet while it answers: from the press until the plan (or the app's own, FALLBACK_WORDS) is handed to the
 voice, at most CLAUDE_WAIT_S from the moment Claude is asked (answering(); QUIET_SLACK_S more, so the
 app's own sums at 20 s are handed over before it ends), the routine calls wait (the
@@ -92,6 +100,8 @@ QUIET_WHY = "Ask Bernie answering"   # why a routine call waits while the plan i
 QUIET_SLACK_S = 1.0       # the quiet's cap: CLAUDE_WAIT_S and this, so the app's own sums are handed over first
 LOCK_WINDOW_S = 15.0      # the time to lock, from the end of the plan's words
 SAY_MAX_S = 60.0          # the window starts by now even if the voice never reports the line done
+REPAIR_RISE_S = 1.0       # the repair seconds up by this since Claude was asked: new damage (situation_changes)
+CHANGED_WHY = "the car's situation changed"   # the radio log's why for the app's own plan worked out again
 PLAN_ID = "Q"             # the id the plan is locked by (Engineer.select_plan)
 PLAN_KEY = "ask"          # its key in the locked plan (after the stop it runs on as "Run long")
 PLAN_NAME = "Bernie's plan"
@@ -870,6 +880,40 @@ def _on_lap(plan: dict, lap: int | None) -> dict:
     return dict(plan, ask=new)
 
 
+def _count(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def situation_changes(before: dict | None, now: dict | None) -> list[str]:
+    """What has changed for the car since Claude was asked (Engineer.ask_situation, then and now),
+    for the radio log: the car in the pit lane, a pit stop made, the damage level or the repair
+    seconds up (REPAIR_RISE_S or more), a new puncture, a wheel or the bodywork off. [] when nothing
+    did, or either is not known (an engineer without ask_situation): the answer then stands."""
+    if not isinstance(before, dict) or not isinstance(now, dict):
+        return []
+    out = []
+    if now.get("in_pit"):
+        out.append("in the pit lane")
+    stops0, stops1 = _count(before.get("pit_stops")), _count(now.get("pit_stops"))
+    if stops0 is not None and stops1 is not None and stops1 > stops0:
+        out.append("a pit stop made")
+    lvl0, lvl1 = _count(before.get("damage")) or 0.0, _count(now.get("damage")) or 0.0
+    if lvl1 > lvl0:
+        out.append(f"damage {lvl0:g} to {lvl1:g}")
+    rep0, rep1 = _count(before.get("repair_s")) or 0.0, _count(now.get("repair_s")) or 0.0
+    if rep1 >= rep0 + REPAIR_RISE_S:
+        out.append(f"repair {rep0:.0f} s to {rep1:.0f} s")
+    flat = [w for w in WHEELS if w in (now.get("punctured") or []) and w not in (before.get("punctured") or [])]
+    if flat:
+        out.append("puncture " + " ".join(flat))
+    off = [w for w in WHEELS if w in (now.get("lost_wheels") or []) and w not in (before.get("lost_wheels") or [])]
+    if off:
+        out.append("wheel off " + " ".join(off))
+    if now.get("lost_bodywork") and not before.get("lost_bodywork"):
+        out.append("bodywork off")
+    return out
+
+
 class AskBernie:
     """The state of one ask: "idle", "checking" (worked out, Claude perhaps asked) or "offered" (said,
     waiting for the lock). Safe to use from the keys' thread, the web server's and the poll loop's.
@@ -887,7 +931,7 @@ class AskBernie:
         self._lock = threading.Lock()
         self._job: dict | None = None
         self._offer: dict | None = None
-        self._events: list[dict] = []            # for the radio log (server.py): lapse, recheck, missed
+        self._events: list[dict] = []            # for the radio log (server.py): lapse, recheck, missed, changed
         self._asked_at: float | None = None      # when Claude was first asked for this press (answering())
         self._pressed_at: float | None = None    # ... and the press itself (before Claude is asked)
         self.last: dict | None = None            # the last offer's end: {"what": "locked" | "lapsed" | "missed", ...}
@@ -997,6 +1041,8 @@ class AskBernie:
             if calc is None:
                 return self._finish(job, None, "none", why=IN_PIT_WORDS if in_pit else NO_PLAN_WORDS)
             job["calc"] = calc
+            # The car as it was when Claude is asked: looked at again when the answer is ready.
+            job["seen"], job["changed"] = self._situation(engineer), []
             if not self.claude_ready():
                 return self._finish(job, calc, "calculated", lap=lap)
             try:
@@ -1020,17 +1066,61 @@ class AskBernie:
             capacity = calc["ask"].get("capacity_l")
             self.thread(target=self._ask_claude, args=(job, payload, calc, capacity, sums), daemon=True,
                         name="ask-bernie").start()
+        # The car since Claude was asked, at every update while it answers (a stop made and the car
+        # out again within the wait is still seen).
+        for c in situation_changes(job.get("seen"), self._situation(engineer)):
+            if c not in job.setdefault("changed", []):
+                job["changed"].append(c)
         with self._lock:
             state, answer, error = job["claude"], job["answer"], job["error"]
+        if state == "waiting" and now - job["claude_at"] > self.wait_s:
+            with self._lock:
+                job["claude"] = "late"
+            state = "late"
+        if state in ("answered", "failed", "late") and job.get("changed"):
+            failed = error if state == "failed" else f"no answer in {self.wait_s:.0f} s" if state == "late" else None
+            return self._again(job, engineer, state, lap, failed)
         if state == "answered":
             return self._finish(job, answer, "claude", lap=lap)
         if state == "failed":
             return self._finish(job, job["calc"], "fallback", why=error, lap=lap)
-        if state == "waiting" and now - job["claude_at"] > self.wait_s:
-            with self._lock:
-                job["claude"] = "late"
+        if state == "late":
             return self._finish(job, job["calc"], "fallback", why=f"no answer in {self.wait_s:.0f} s", lap=lap)
         return None
+
+    @staticmethod
+    def _situation(engineer) -> dict | None:
+        """Engineer.ask_situation, or None (an engineer without it, or no update yet)."""
+        look = getattr(engineer, "ask_situation", None)
+        if not callable(look):
+            return None
+        try:
+            got = look()
+        except Exception:                            # noqa: BLE001 - never stop the poll loop
+            return None
+        return got if isinstance(got, dict) else None
+
+    def _again(self, job: dict, engineer, state: str, lap: int | None, failed: str | None = None) -> dict | None:
+        """The answer is ready (Claude's, or the app's own sums for a failed or late one) but the car
+        has gone into the pit lane, made a stop or taken new damage since Claude was asked: that
+        answer is dropped ("changed" in the radio log) and the app's own plan is worked out again on
+        the car as it is now, said as the app's own (no FALLBACK_WORDS: Claude did not fail), or
+        IN_PIT_WORDS in the pit lane, as a press there would. `failed`: why Claude gave no answer (a
+        failed call or 20 s up), kept in the radio log's "changed" line as `claude_why`."""
+        dropped = "claude" if state == "answered" else "fallback"
+        try:
+            in_pit = bool(engineer.ask_in_pit())
+            calc = None if in_pit else engineer.ask_plan()
+        except Exception:                            # noqa: BLE001 - never stop the poll loop
+            in_pit, calc = False, None
+        with self._lock:
+            if job is not self._job:
+                return None                          # switched off or a new session meanwhile
+            self._events.append({"what": "changed", "source": dropped, "box_lap": job["calc"]["ask"]["box_lap"],
+                                 "changes": list(job["changed"]), "lap_now": lap, "claude_why": failed})
+        if calc is None:
+            return self._finish(job, None, "none", why=IN_PIT_WORDS if in_pit else NO_PLAN_WORDS)
+        return self._finish(job, calc, "calculated", why=f"{CHANGED_WHY}: {', '.join(job['changed'])}", lap=lap)
 
     def _ask_claude(self, job: dict, payload: dict, calc: dict, capacity, sums=None) -> None:
         try:

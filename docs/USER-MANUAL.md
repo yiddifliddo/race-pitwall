@@ -4258,6 +4258,20 @@ plan. Running
 out of the 20 seconds does not mark the link as failing. You never hear two
 plans.
 
+**When things change while it answers.** When Claude's answer is ready (or
+the 20 seconds are up, or the call failed), the car is looked at again. If,
+since you pressed the key, you have gone into the pit lane or made a stop, or
+the car has new damage (the damage level or the repair time up, a new
+puncture, a wheel or the bodywork off), that answer no longer fits: it is
+dropped, and Bernie works her own plan out again on the car as it is now, with
+the repair in the stop when there is one to make ("Box next lap. ...
+Repair, 25 seconds. Stop about 77 seconds. ..."). You
+hear only that plan, with nothing about Claude: "Checking isn't possible right
+now, here is my data." is only for a Claude call that failed. Still in the pit
+lane, you hear "In the pits: ask again on the out-lap.", as a press there
+says. With nothing changed, Claude's answer is said as before. The radio log
+has a "changed" line saying what changed.
+
 **Lock it.** After the plan the engineer says "Press lock within 15 seconds to
 keep this plan." The 15 seconds start once the plan has been said. Press the
 backtick key again, or **Lock this plan** on the pit screen

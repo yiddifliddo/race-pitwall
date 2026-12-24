@@ -148,13 +148,18 @@ def check(data, c, **kw):
 
 
 class FakeEngineer:
-    """The four things AskBernie.tick asks of the engineer."""
+    """The things AskBernie.tick asks of the engineer. `situation` (Engineer.ask_situation's shape):
+    None, the car not known, unless a test sets it."""
 
     def __init__(self, plan=None, in_pit=False, lap=None):
         self.plan, self.in_pit, self.payloads, self.lap = plan, in_pit, [], lap
+        self.situation = None
 
     def ask_in_pit(self):
         return self.in_pit
+
+    def ask_situation(self):
+        return None if self.situation is None else dict(self.situation)
 
     def ask_lap(self):
         return self.lap
@@ -973,6 +978,232 @@ class ClaudeTests(WithSdk):
         b = bernie.AskBernie(on=True, strategist=Strategist(enabled=False), clock=self.clock, thread=SyncThread)
         self.assertEqual(self.run_once(b)["source"], "calculated")
         self.assertEqual(self.sdk.requests, [])
+
+
+# A clean car on the track, as Engineer.ask_situation gives it.
+CLEAN = {"in_pit": False, "pit_stops": 1, "damage": 0, "repair_s": 0.0, "punctured": [], "lost_wheels": [],
+         "lost_bodywork": False}
+
+
+class SituationTests(WithSdk):
+    """An answer that no longer fits: Claude's answer (or the app's own sums for a failed or late one)
+    is ready, but since Claude was asked the car went into the pits or took new damage. That answer is
+    dropped and the app's own plan is worked out again on the car as it is now."""
+
+    def setUp(self):
+        super().setUp()
+        HeldThread.held = []
+        self.s = Strategist(store=fake_store(KEY)[0], environ={})
+        self.clock = Clock()
+        self.eng = FakeEngineer(calc(), lap=10)
+        self.eng.situation = dict(CLEAN)
+        self.sdk.reply = reply(GOOD)
+
+    def asked(self):
+        """Pressed and Claude asked on lap 10 (box lap 11): its answer held back."""
+        b = bernie.AskBernie(on=True, strategist=self.s, clock=self.clock, thread=HeldThread)
+        self.assertEqual(b.press(), "ask")
+        self.assertIsNone(b.tick(self.eng))
+        self.assertEqual(len(HeldThread.held), 1)
+        return b
+
+    def changed(self, b):
+        evs = [e for e in b.take_events() if e["what"] == "changed"]
+        self.assertEqual(len(evs), 1, evs)
+        return evs[0]
+
+    def test_an_answer_with_nothing_changed_is_used(self):
+        b = self.asked()
+        self.eng.situation = dict(CLEAN, repair_s=0.4)                    # a figure that moves a little: no new damage
+        HeldThread.held[0].run()
+        got = b.tick(self.eng)
+        self.assertEqual(got["source"], "claude")
+        self.assertEqual(got["plan"]["ask"]["corners"], ["FL", "RL"])     # Claude's choices, as before
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertFalse([e for e in b.take_events() if e["what"] == "changed"])
+
+    def test_an_answer_after_the_pit_entry_is_dropped(self):
+        b = self.asked()
+        self.eng.situation = dict(CLEAN, in_pit=True)                     # into the pit lane meanwhile
+        self.eng.in_pit = True
+        HeldThread.held[0].run()                                          # Claude answers there
+        got = b.tick(self.eng)
+        self.assertEqual((got["source"], got["plan"], got["words"]), ("none", None, bernie.IN_PIT_WORDS))
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertNotIn("Claude", got["words"])
+        self.assertEqual(b.state()["phase"], "idle")
+        self.assertIsNone(b.offered())                                    # Claude's plan never on offer
+        ev = self.changed(b)
+        self.assertEqual((ev["source"], ev["box_lap"], ev["changes"]), ("claude", 11, ["in the pit lane"]))
+        self.assertIsNone(ev["claude_why"])                               # Claude did answer
+        HeldThread.held[0].run()
+        self.assertIsNone(b.tick(self.eng))                               # nothing more said
+
+    def test_a_stop_made_and_out_again_is_seen(self):
+        # Into the pit lane and out again while Claude answers (one update saw it), and the stop counted:
+        # the plan is the app's own, worked out on the car as it is now (the fresh tyres, box lap 13).
+        b = self.asked()
+        self.eng.situation = dict(CLEAN, in_pit=True)
+        self.assertIsNone(b.tick(self.eng))                               # still waiting
+        self.eng.situation, self.eng.lap = dict(CLEAN, pit_stops=2), 12
+        self.eng.plan = calc({"current_lap": 12})
+        HeldThread.held[0].run()
+        got = b.tick(self.eng)
+        self.assertEqual(got["source"], "calculated")
+        self.assertEqual(got["plan"]["ask"]["box_lap"], 13)
+        self.assertTrue(got["words"].startswith("Box next lap. Fuel, 42 litres. All New Tyres."), got["words"])
+        self.assertEqual(got["plan"]["ask"]["corners"], list(bernie.WHEELS))     # the app's, not Claude's two lefts
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertIn(bernie.CHANGED_WHY, got["why"])
+        self.assertEqual(self.changed(b)["changes"], ["in the pit lane", "a pit stop made"])
+        self.assertEqual(b.offered()["ask"]["source"], "calculated")
+
+    def test_after_new_damage_the_fresh_plan_has_the_repair(self):
+        b = self.asked()
+        self.eng.situation = dict(CLEAN, damage=3, repair_s=25.0)        # a hit while Claude answers
+        self.eng.plan = calc({"repair_s": 25.0})                          # the app's sums with the repair
+        HeldThread.held[0].run()
+        got = b.tick(self.eng)
+        self.assertEqual(got["source"], "calculated")
+        a = got["plan"]["ask"]
+        self.assertTrue(a["repair"])
+        self.assertEqual(a["repair_s"], 25.0)
+        self.assertIn("Repair, 25 seconds. Stop about 77 seconds.", got["words"])
+        self.assertTrue(got["words"].startswith("Box next lap."), got["words"])
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertNotIn("Claude", got["words"])
+        self.assertEqual(self.changed(b)["changes"], ["damage 0 to 3", "repair 0 s to 25 s"])
+
+    def test_a_late_answer_after_new_damage_says_nothing_about_claude(self):
+        # Claude gives no answer in 20 s and the car was hit meanwhile: the app's own plan on the car as
+        # it is now, without the words for a failed Claude call.
+        b = self.asked()
+        self.eng.situation = dict(CLEAN, punctured=["RL"])
+        self.eng.plan = calc({"repair_s": 10.0})
+        self.clock.t += bernie.CLAUDE_WAIT_S + 0.1
+        got = b.tick(self.eng)
+        self.assertEqual(got["source"], "calculated")
+        self.assertFalse(got["words"].startswith(bernie.FALLBACK_WORDS), got["words"])
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertIn("Repair, 10 seconds.", got["words"])
+        ev = self.changed(b)
+        self.assertEqual((ev["source"], ev["changes"]), ("fallback", ["puncture RL"]))
+        self.assertEqual(ev["claude_why"], "no answer in 20 s")           # why Claude gave none: kept in the log
+        HeldThread.held[0].run()                                          # the late answer: dropped
+        self.assertIsNone(b.tick(self.eng))
+        self.assertEqual(b.state()["source"], "calculated")
+
+    def test_a_failed_call_with_nothing_changed_still_says_the_fallback_words(self):
+        self.sdk.reply = self.sdk.APIConnectionError("down")
+        b = self.asked()
+        HeldThread.held[0].run()
+        got = b.tick(self.eng)
+        self.assertEqual(got["source"], "fallback")
+        self.assertTrue(got["words"].startswith(bernie.FALLBACK_WORDS))
+
+    def test_what_counts_as_changed(self):
+        ch = bernie.situation_changes
+        self.assertEqual(ch(CLEAN, dict(CLEAN)), [])
+        self.assertEqual(ch(None, dict(CLEAN, in_pit=True)), [])         # not known then: the answer stands
+        self.assertEqual(ch(CLEAN, None), [])
+        self.assertEqual(ch(CLEAN, dict(CLEAN, repair_s=0.9)), [])        # under a second: no new damage
+        self.assertEqual(ch(dict(CLEAN, damage=3, repair_s=25.0), dict(CLEAN, damage=2, repair_s=20.0)), [])
+        self.assertEqual(ch(CLEAN, dict(CLEAN, repair_s=12.0)), ["repair 0 s to 12 s"])
+        self.assertEqual(ch(CLEAN, dict(CLEAN, damage=1)), ["damage 0 to 1"])
+        self.assertEqual(ch(dict(CLEAN, punctured=["FL"]), dict(CLEAN, punctured=["FL", "RR"])), ["puncture RR"])
+        self.assertEqual(ch(dict(CLEAN, punctured=["FL"]), dict(CLEAN)), [])
+        self.assertEqual(ch(CLEAN, dict(CLEAN, lost_wheels=["FR"], lost_bodywork=True)),
+                         ["wheel off FR", "bodywork off"])
+        self.assertEqual(ch(CLEAN, dict(CLEAN, pit_stops=2)), ["a pit stop made"])
+        self.assertEqual(ch(dict(CLEAN, pit_stops=None), dict(CLEAN, pit_stops=2)), [])
+        self.assertEqual(ch(dict(CLEAN, damage=None, repair_s=None), dict(CLEAN, damage=2, repair_s=None)),
+                         ["damage 0 to 2"])
+
+    def test_the_engineers_situation(self):
+        eng = Engineer(log_dir=None)                                      # no lap log: never the repo's logs
+        self.assertIsNone(eng.ask_situation())                            # no update yet
+        eng._last_state = {"player": {"id": 7, "in_pit": True}, "cars": [{"id": 3, "pit_stops": 4},
+                                                                         {"id": 7, "pit_stops": 1}],
+                           "damage": {"level": 2, "repair_s": 18.0, "major": True, "lost_wheels": ["RL"],
+                                      "lost_bodywork": True},
+                           "tyres": {"punctured": ["RL"]}}
+        self.assertEqual(eng.ask_situation(), {"in_pit": True, "pit_stops": 1, "damage": 2, "repair_s": 18.0,
+                                               "punctured": ["RL"], "lost_wheels": ["RL"], "lost_bodywork": True})
+        eng._last_state = {"player": {"id": 7, "in_pit": False}, "cars": [], "damage": None, "tyres": {}}
+        self.assertEqual(eng.ask_situation(), {"in_pit": False, "pit_stops": None, "damage": None, "repair_s": None,
+                                               "punctured": [], "lost_wheels": [], "lost_bodywork": False})
+
+    def test_the_demo_race_a_spin_while_claude_answers(self):
+        """The real engineer (Engineer.ask_situation, ask_plan on plans.follow_plan): asked on lap 4,
+        the car spins and takes dents before Claude answers: Claude's answer is dropped and the app's
+        own plan, worked out again on the car as it is now, has the repair in the stop."""
+        eng = Engineer(log_dir=None)                                      # no lap log: never the repo's logs
+        sim = Simulator(race_minutes=30, seed=4, player_spins=[(4, 0.6)])
+        for _ in range(200000):
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+            p = st["player"]
+            if st["plans"] and p.get("lap") == 4 and not p.get("in_pit"):
+                break
+        else:
+            self.fail("no plans on lap 4")
+        self.assertFalse((st.get("damage") or {}).get("repair_s"))       # a clean car when asked
+        b = bernie.AskBernie(on=True, strategist=self.s, clock=self.clock, thread=HeldThread)
+        self.assertEqual(b.press(), "ask")
+        self.assertIsNone(b.tick(eng))                                    # worked out, Claude asked
+        self.assertEqual(len(HeldThread.held), 1)
+        self.assertFalse(b.offered())
+        a = b._job["calc"]["ask"]                                         # Claude's answer: the app's own choices
+        self.sdk.reply = reply(dict(GOOD, fuel_l=round(a["fuel_l"]), corners=list(a["corners"]),
+                                    next_stop_lap=a.get("next_stop_lap"), headline="Box next lap.", reason="Fits."))
+        for _ in range(2000):                                             # on round the lap to the spin
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+            if (st.get("damage") or {}).get("repair_s"):
+                break
+            self.assertIsNone(b.tick(eng))                                # still waiting, nothing changed
+        else:
+            self.fail("no spin")
+        repair = st["damage"]["repair_s"]
+        HeldThread.held[0].run()                                          # Claude answers now
+        got = b.tick(eng)
+        self.assertEqual(got["source"], "calculated")
+        a = got["plan"]["ask"]
+        self.assertTrue(a["repair"])
+        self.assertAlmostEqual(a["repair_s"], repair, delta=1.0)
+        self.assertIn(f"Repair, {round(repair)} seconds.", got["words"])
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertNotIn("Claude", got["words"])
+        ev = self.changed(b)
+        self.assertEqual(ev["source"], "claude")
+        self.assertTrue(any(c.startswith("damage 0 to ") for c in ev["changes"]), ev["changes"])
+
+    def test_a_failed_call_after_new_damage_keeps_the_reason_in_the_log(self):
+        # The call failed and the car was hit meanwhile: the fresh plan, without the words for a failed
+        # call, and why the call failed still in the radio log (the "changed" line).
+        self.sdk.reply = self.sdk.APIConnectionError("down")
+        b = self.asked()
+        self.eng.situation = dict(CLEAN, damage=2, repair_s=12.0)
+        self.eng.plan = calc({"repair_s": 12.0})
+        HeldThread.held[0].run()
+        got = b.tick(self.eng)
+        self.assertEqual(got["source"], "calculated")
+        self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
+        self.assertIn("Repair, 12 seconds.", got["words"])
+        ev = self.changed(b)
+        self.assertEqual(ev["source"], "fallback")
+        self.assertTrue(ev["claude_why"])
+        self.assertNotIn(ev["claude_why"], got["words"])
+
+    def test_the_radio_log_says_why_it_was_dropped(self):
+        row = {"event": "bernie", "lap": 10, "what": "changed", "source": "claude", "box_lap": 11,
+               "changes": ["damage 0 to 3", "repair 0 s to 25 s"], "lap_now": 10}
+        line = radio_log.bernie_report([row])[0]
+        self.assertIn("claude answer dropped, the car changed (damage 0 to 3, repair 0 s to 25 s)", line)
+        self.assertIn("the app's own plan worked out again", line)
+        line = radio_log.bernie_report([dict(row, source="fallback", changes=["puncture RL"],
+                                             claude_why="no answer in 20 s")])[0]
+        self.assertIn("fallback answer dropped, the car changed (puncture RL; Claude: no answer in 20 s)", line)
 
 
 # --- the app: the key, the buttons, the radio log, the key never shown ---------------------------------

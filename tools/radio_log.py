@@ -18,7 +18,8 @@ steps a penalty, and the points and the penalty the app worked out from them). T
 did not answer in time), its figures, what of Claude's words was dropped for not agreeing with the
 plan's own figures (the headline replaced by the app's own, a sentence of the reason cut), how long the
 routine calls were held while it answered ("quiet": the plan said, or 20 s up), and whether the plan was
-locked or lapsed (or its box lap went by first: worked out again, or a lock that missed).
+locked or lapsed (or its box lap went by first: worked out again, or a lock that missed), and an
+answer dropped because the car went into the pits or took new damage while it was worked out.
 Standard library only.
 """
 from __future__ import annotations
@@ -128,6 +129,12 @@ def bernie_report(rows: list[dict]) -> list[str]:
         elif what == "recheck":
             out.append(f"{head}  box lap {row.get('box_lap')} went by while checking ({row.get('source') or '-'}): "
                        "worked out again")
+        elif what == "changed":
+            # The car went into the pits or took new damage while Claude answered (bernie.situation_changes).
+            changes = ", ".join(str(c) for c in row.get("changes") or []) or "-"
+            failed = f"; Claude: {row['claude_why']}" if row.get("claude_why") else ""
+            out.append(f"{head}  {row.get('source') or '-'} answer dropped, the car changed ({changes}{failed}): "
+                       "the app's own plan worked out again")
         elif what == "missed":
             out.append(f"{head}  lock ({row.get('how') or '-'}) missed: box lap {row.get('box_lap')} had gone by, "
                        "nothing locked")

@@ -43,7 +43,7 @@ The rules live in these files, all under `race_engineer/`:
 | `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
 | `strategist.py` | which plan is recommended, and the optional Claude link |
 | `claudecheck.py` | Bernie (Claude) checking the race plan: the Race Day Brief's "Ask Bernie to check these plans" before the race, and the re-check while it is wet with the race plan followed |
-| `bernie.py` | Ask Bernie: one plan for boxing next lap, compared with the race plan by its name when one is followed. Claude makes the call (its choices only); the stop time, the rejoin and the comparison are the app's own sums for those choices (`app_sums`) |
+| `bernie.py` | Ask Bernie: one plan for boxing next lap, compared with the race plan by its name when one is followed. Claude makes the call (its choices only); the stop time, the rejoin and the comparison are the app's own sums for those choices (`app_sums`). An answer that no longer fits (the car into the pit lane, a stop made or new damage while Claude answered: `situation_changes`) is dropped for the app's own plan worked out again on the car as it is now |
 | `claudewords.py` | Ask Bernie: Claude's headline and reason checked against the app's own figures for the plan as shown; what does not agree is dropped |
 | `sectors.py` | which of your sector times count, your best in each sector, and when one is beaten |
 | `pitcalls.py` | the next stop, and when to say it out loud; the tyre calls; the gap, fastest sector and weather calls |
