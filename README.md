@@ -1845,6 +1845,7 @@ and not yet decided:
 | [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.3: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
 | [docs/RACE-PLAN-PLAN.md](docs/RACE-PLAN-PLAN.md) | Plan, built for 0.7.3: the plan the engineer follows in the race, and the practice data run with its car book. Its Race plan page (`/plan`) is superseded: replaced by the start window's Race Day Brief and Execute Race Plan on Main (see the user manual's [Race Day Brief](docs/USER-MANUAL.md#race-day-brief)). |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
+| [docs/TRACK-CORNERS.md](docs/TRACK-CORNERS.md) | Research, not used by the app yet: every Le Mans Ultimate track and layout with its corner numbers, names, directions and rough distances from the line, and short driving notes per corner from public lap-guide videos, in our own words. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
 ## Roadmap

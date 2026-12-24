@@ -10,6 +10,10 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- Docs: `docs/TRACK-CORNERS.md`, a research report on every Le Mans Ultimate track and layout
+  (20 circuits, 41 layouts, 626 corners): corner numbers, names, directions, rough distances
+  from the line, and short per-corner driving notes from public lap-guide videos in our own
+  words. Nothing in the app uses it yet.
 - iRacing: a yellow ahead from a car off the track. iRacing gives no place
   for a local yellow, so Bernie said nothing of one with iRacing. Now a car
   off the track ahead (`CarIdxTrackSurface`), slower than 37 mph for a second,
