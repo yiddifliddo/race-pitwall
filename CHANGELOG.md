@@ -10,11 +10,10 @@ While the version starts with 0, anything can still change between versions.
 
 ## [0.7.7] - 2026-12-24
 
-- Track Guide Mode, for learning a circuit in Le Mans Ultimate: pick **Track
-  guide** under **Mode** in the start window, go out alone in Practice or on
-  a Test Day, and after an out-lap and 3 warm-up laps Bernie gives a short
-  tip before each corner. Nothing else is said. Not yet tried in the real
-  game.
+- Track Guide Mode, for learning a circuit in Le Mans Ultimate: pick "Track
+  guide" under Mode in the start window, go out alone in Practice or on a
+  Test Day, and after an out-lap and 3 warm-up laps Bernie gives a short tip
+  before each corner. Nothing else is said. Not yet tried in the real game.
 - The Pit screen shows the rivals' pit stops in a race: the car of your class
   ahead and the one behind, in the pits or boxed this lap, stops made and
   the next stop due.
