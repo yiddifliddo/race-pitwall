@@ -756,6 +756,23 @@ class ChosenVoiceTests(unittest.TestCase):
         self.assertFalse(sp.say("Box now."))
         self.assertEqual(sp.popens, 1)
 
+    def test_a_long_line_made_ahead_is_known_to_be_playing_and_never_cut_off(self):
+        # Its "playing" says "cached": true. That was read as a count of lines made ahead, so the line
+        # looked stuck while it was being said.
+        sp = self.speaker(FakeHelper(), FakeHelper())
+        self.ready(sp)
+        sp.say("Warm up slowly.", urgent=False)
+        sp.helper.reply({"id": 1, "status": "queued"})
+        sp.helper.reply({"id": 1, "status": "playing", "audio_s": 20.0, "cached": True})
+        self.assertTrue(wait_until(lambda: ("Warm up slowly.", "playing", None) in self.events))
+        for _ in range(4):
+            self.after(sp, 5.0)
+        self.assertEqual((sp.piper.state, sp.popens), ("ready", 1))
+        sp.helper.reply({"id": 1, "status": "done"})
+        self.assertTrue(wait_until(lambda: ("Warm up slowly.", "done", None) in self.events))
+        sp.helper.reply({"cached": 12})
+        self.assertTrue(wait_until(lambda: sp.piper.cached == 12))
+
     def test_a_said_line_is_not_said_again(self):
         first, second = FakeHelper(), FakeHelper()
         sp = self.speaker(first, second)

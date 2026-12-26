@@ -1052,7 +1052,9 @@ class PiperVoice:
         with self._lock:
             if proc is not self._proc:
                 return
-            if isinstance(msg.get("cached"), int):    # phrases made and kept (cache())
+            # Phrases made and kept (cache()). A line's own "playing" says "cached": true when it was one of
+            # them: that is news of the line, not a count.
+            if "id" not in msg and isinstance(msg.get("cached"), int):
                 self.cached = msg["cached"]
                 return
             if msg.get("fatal"):

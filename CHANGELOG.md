@@ -19,6 +19,8 @@ While the version starts with 0, anything can still change between versions.
 - A voice picked on the Setup page is no longer put back to the old one by the
   start window at the next Start or Restart, or when the window is closed: the
   window now shows the voice picked there and keeps it.
+- A long call made ahead (Track Guide Mode's opening words) is no longer cut off
+  after 5 seconds and said again: the app missed that the voice had started it.
 - Changing the voice changes the calls still waiting too.
 - The lines made ahead (Track Guide Mode's tips, the traffic and hazard calls)
   now wait while there is a call to say, so they no longer slow it down.
