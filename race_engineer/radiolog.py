@@ -40,7 +40,8 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
                   long after being lost it may still go). The same id goes on: reworded, queued,
                   started, finished, or a "dropped" line ("too old to say again", "no longer true",
                   "lost again: ...; said again once at most": one retry per call)
-        fallback  Piper could not say it: the Windows voice takes it ("why", a short reason)
+        waiting   the Piper voice is loading or has stopped ("why", a short reason): kept until it is
+                  back, then "queued"; the other voice never takes it
         error     the voice failed it ("error": the kind of error only)
     The voices' reasons are cut to their first words (no error text, no folder names).
     and at the end of the session one {"event": "end", "unfinished": [ids]} line.
@@ -76,7 +77,7 @@ from datetime import datetime
 from pathlib import Path
 
 VOICE_EVENTS = {"playing": "started", "done": "finished", "interrupted": "cut", "dropped": "dropped",
-                "error": "error", "queued": "queued", "fallback": "fallback"}
+                "error": "error", "queued": "queued", "held": "waiting"}
 TERMINAL = ("finished", "cut", "dropped", "error")
 KEEP_CALLS = 400                     # calls remembered at once (for the data age); the oldest go first
 REASON_CHARS = 60                    # a voice's reason is cut to this many characters

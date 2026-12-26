@@ -3145,7 +3145,9 @@ def serve(app: App, host: str, port: int, *, updater=None, started=None, console
     print(f"Claude link: {app.strategist.startup_text()}")
     print(f"Pit screen for driving: /pit   Spoken pit calls: {'on' if app.speaker.on else 'off'}")
     sp = app.speaker
-    if sp.engine == "piper":
+    if sp.engine == "piper" and sp.piper.command is None:
+        print(f"Voice: none. The Piper voice is chosen and not here ({sp.piper.reason})")
+    elif sp.engine == "piper":
         print(f"Voice: Piper {sp.speaker} ({voice.SPEAKERS.get(sp.speaker, 'VCTK speaker')}), speed {sp.speed:g}")
     else:
         print(f"Voice: Windows voice, speed {sp.speed:g}"

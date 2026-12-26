@@ -3345,20 +3345,18 @@ a Surrey male, at speed 0.85) when it is installed (built into the packaged app;
 start window's Voice box, or the Setup page's Voice panel (`/setup`), picks Piper p254, p226, p232 or p228, or the Windows
 voice, and the speed (0.75, 0.85, 1.0); the choice is kept in `settings.json`
 for the next start, and `--voice-engine`, `--voice-speaker` and `--voice-speed`
-on the command line win over it. Piper runs in its own helper process. Whenever
-the helper is missing, still loading, stopped, or cannot say a line, that line
-is said by the Windows voice instead, so a box call is never lost to it. That
-includes a helper that takes lines but stops saying them: once nothing has
-started or ended for 5 s after the line being said should have ended, the
-helper is stopped and every line it still had goes to the Windows voice.
+on the command line win over it. Piper runs in its own helper process. The
+voice chosen is the only one that speaks: the Windows voice never takes over
+from Piper. While the helper is loading or has stopped, its lines are kept, with
+the rules of any waiting line (its time limit, the moment it stops being true, an
+urgent call first and dropping the info lines), and said once it is back. It is
+started again by itself: at once the first time, then 5, 15 and 60 s after its
+last start while it keeps stopping. A helper that takes lines but stops saying
+them counts as stopped once nothing has started or ended for 12 s after the line
+being said should have ended (8 s with an urgent or traffic line to say).
 
-Only one voice talks at a time, and the calls keep their order. While the
-Windows voice still has lines of its own (said while the helper was loading,
-had stopped, or failed a line), new lines join its queue instead of going to
-Piper, with the same urgent and info rules; Piper takes over once Windows is
-quiet. And the Windows voice waits while the helper is still saying lines it
-was given (an urgent line first tells the helper to drop its gap or sector
-line, and never cuts off an urgent one).
+Only one voice talks at a time. When the choice is changed while a call is being
+said, the next call waits for it to end.
 
 Figures are said in words, British style, when spoken (the screens keep the
 figures): "Fuel ratio 0.95." is said "Fuel ratio nought point ninety-five.",
@@ -3658,7 +3656,7 @@ the live figures it was built from), `held` (why it waits, once each time the
 reason changes), `reworded` (the words as said, when the figures changed them),
 `queued` (handed to the voice), `started` (which voice, and the data age: the
 seconds from reading its figures to the voice starting it), `finished`, `cut`,
-`dropped` (why) and `fallback` (Piper could not say it). It is appended a line
+`dropped` (why) and `waiting` (the Piper voice is loading or has stopped: the call waits for it). It is appended a line
 at a time to a file kept open, and an error writing it is ignored, so a full
 disk never stops a call. It is opened at the session's first call, so a
 session left before a lap is done has a radio log and no lap log (the header's
@@ -4445,10 +4443,9 @@ behave is still to be decided, so the code has not been changed for them:
   listened to and approved. It has not yet been used in a race. Making a call
   takes about 0.1 to 0.6 s before it starts (see
   [The spoken calls](#the-spoken-calls)); a call asked for while the helper is
-  still loading is said by the Windows voice.
+  still loading waits for it.
 - **A helper that hangs** is found only by its silence: once nothing has
-  started or ended for 5 s after the line it was saying should have ended, it is
-  stopped and its lines go to the Windows voice (the line it was saying too, so
-  that one can be heard twice). Until then the Windows voice waits for it, so a
-  box call can come up to that much late. A line the helper never takes goes to
-  the Windows voice after about 3 s.
+  started or ended for 8 s after the line it was saying should have ended (12 s
+  with only info lines), it is stopped, started again, and given its lines again
+  (the line it was saying too, so that one can be heard twice). A box call can
+  come up to that much late, and is not said after the pit entry.

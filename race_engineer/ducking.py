@@ -57,7 +57,7 @@ SAME = 0.004                         # volumes this close are the same (the mixe
 STATE_NAME = "game-volume.json"
 DRYRUN_ENV = "RACE_ENGINEER_VOICE_DRYRUN"
 START_EVENTS = ("playing",)
-END_EVENTS = ("done", "interrupted", "dropped", "error", "fallback")
+END_EVENTS = ("done", "interrupted", "dropped", "error", "held")
 
 
 def is_game(process: str | None) -> bool:

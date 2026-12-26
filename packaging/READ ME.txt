@@ -426,9 +426,9 @@ THE VOICE
   (http://localhost:8765/setup), the Voice panel picks another speaker (two
   more British men, one woman, or the Windows voice) and the speed (0.75,
   0.85 or 1.0), and has a Test voice button. The choice is kept
-  for next time in settings.json. If the Piper voice cannot start, the Windows
-  voice says the calls instead and the panel says why. A box call is never
-  lost. A call cut off part way, or dropped unsaid after waiting (a tyre
+  for next time in settings.json. Only the voice you
+  pick speaks. If the Piper voice stops, it is started again by itself and
+  says the calls still true; the panel says why they wait. A call cut off part way, or dropped unsaid after waiting (a tyre
   report cut off by "Box this lap.", say), is said again once the radio is
   free, if it is still true and no more than about 30 s old; a warning only
   while it is still current. One no longer true is dropped, never said late,

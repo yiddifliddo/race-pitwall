@@ -436,9 +436,8 @@ def voice_choice(args, ap) -> dict:
     command, why = find_piper(HOME, PACKAGED)
     engine = args.voice_engine or saved.get("engine", "auto")
     if engine == "piper" and command is None:
-        if args.voice_engine:
+        if args.voice_engine:                     # (chosen earlier and since removed: no voice, and it says so)
             ap.error(f"--voice-engine piper: {why}")
-        engine = "auto"                           # chosen on the page, since removed: Windows, and say so
     speaker = args.voice_speaker or saved.get("speaker", DEFAULT_SPEAKER)
     if not SPEAKER_ID.match(speaker):
         ap.error(f"--voice-speaker {speaker}: a VCTK speaker id is p and three figures, such as p254")

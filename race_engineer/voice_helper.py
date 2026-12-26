@@ -24,7 +24,8 @@ stdin, one JSON object a line:
                                 said finishes)
     {"cache": ["Hypercar, 3 seconds.", ...], "speaker": "p254", "speed": 0.85}
                                 make these lines now and keep them (nothing is played), so they
-                                start at once when said; made one at a time, between lines
+                                start at once when said; made one at a time, and none is begun
+                                while a line is waiting, being made or being said
     {"drop_info": true}         an urgent call is being said by the other voice: stop the info line
     {"quit": true}              (or close stdin)
 --version: prints {"helper": "RaceEngineerVoice", "engine": "sherpa-onnx 1.13.8"} and exits 0
@@ -64,6 +65,7 @@ THREADS = 2                                       # kept light: the game needs t
 CACHE_MAX = 160                                   # lines kept made (the traffic calls need about 20, the
                                                   # stopped or slow car calls 28: hazards.phrases)
 CACHE_TEXT_MAX = 200
+CACHE_WAIT_S = 0.05                               # how often it looks whether the voice is quiet again
 
 
 class Synth:
@@ -239,6 +241,8 @@ def serve(stdin, emit, player, *, clock=time.monotonic) -> int:
             if job is None:
                 return
             text, speaker, speed = job
+            while not announcer.idle():           # a line to say goes first: it needs the speech engine
+                time.sleep(CACHE_WAIT_S)
             try:
                 if player.cache(text, speaker, speed):
                     emit({"cached": player.cached})
@@ -333,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     emit = Output(sys.stdout)
     try:
         synth = Synth(args.voice_dir, args.threads)
-    except Exception as exc:                      # noqa: BLE001 - reported to the app, which falls back
+    except Exception as exc:                      # noqa: BLE001 - reported to the app, which says so
         emit({"error": f"cannot load the voice from {args.voice_dir}: {type(exc).__name__}: {exc}", "fatal": True})
         return 2
     dry = os.environ.get(DRYRUN_ENV)

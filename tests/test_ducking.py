@@ -260,7 +260,7 @@ class OverlapTests(Base):
         s = FakeSession("a", volume=1.0)
         d = self.ducker(FakeMixer(s))
         d.voice_event(5, "dropped")
-        d.voice_event(5, "fallback")
+        d.voice_event(5, "held")
         self.assertIsNone(self.at(d, 0.0))
         self.assertEqual(s.sets, [])
 

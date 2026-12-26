@@ -152,8 +152,9 @@ whichever game is running and lets other PCs connect. Any other option (see
 close it to stop.
 
 The zip is about 100 MB. Most of that is the engineer's voice, in the `voice`
-folder: keep it next to `RaceEngineer.exe`, or the calls are said in Windows'
-own voice instead (see
+folder: keep it next to `RaceEngineer.exe`. Without it a Piper voice you have
+picked cannot speak, and "Piper if installed, else Windows" means Windows' own
+voice (see
 [Choosing the engineer's voice](#choosing-the-engineers-voice)).
 
 Two Windows messages can come up the first time:
@@ -459,8 +460,9 @@ Your PC's address will be different from 192.168.1.50. Until a game is running i
 "Claude link" line is normal: the strategy works without it. Once you have
 added a key it says "ready (saved key)" (from source it may say "package not
 installed" instead; see [Adding your Claude key](#adding-your-claude-key)).
-The "Voice" line says "Windows voice" instead when the Piper voice is not
-there, with the reason.
+The "Voice" line says "Windows voice" when that is the voice picked, or when
+"Piper if installed, else Windows" is and the Piper voice is not there, with the
+reason.
 
 ### 3. Open the screens
 
@@ -2551,8 +2553,8 @@ game, so you can pick and test the voice before you drive:
   flags**: the traffic calls on or off (see [Faster cars behind, and blue flags](#faster-cars-behind-and-blue-flags),
   [A car of your class lapping you](#a-car-of-your-class-lapping-you)
   and [Slower classes ahead](#slower-classes-ahead)).
-- A note when something is not right, for example "Using the Windows voice for
-  now: the voice helper is loading."
+- A note when something is not right, for example "The calls wait for
+  this voice: the voice helper is loading."
 
 See [Choosing the engineer's voice](#choosing-the-engineers-voice).
 
@@ -3239,27 +3241,26 @@ voice for one start, use the options: `--voice-engine`,
 `--voice-speaker` and `--voice-speed` (see [Options](#options)). An option
 given when you start the app wins over the choice saved from the page.
 
-### When the Windows voice says the calls instead
+### If the Piper voice stops
 
-The Piper voice runs as a separate program next to the app. If it cannot say a
-call, that call is said in the Windows voice instead, so **a box call is never
-lost**. The Setup page's Voice panel then says why, for example "Using the Windows voice for
-now: the voice helper is loading." This happens when:
+The voice you pick is the only one you hear. **The Windows voice never takes
+over from it**; it speaks only when you pick it.
 
-- the Piper voice is not there: the `voice` folder is missing from the
-  downloaded app, or from source `python tools/setup_voice.py` has not been
-  run;
-- it is still loading: it takes about a second when the app starts with the
-  voice on, or when you pick Piper on the page;
-- it did not get ready within 10 seconds, stopped, stopped answering, or
-  stopped saying the calls it was given;
-- it could not say one call.
+The Piper voice runs as a separate program next to the app. While it is loading
+(about a second), or if it stops, its calls wait for it:
 
-The note goes as soon as Piper is ready again and the Windows voice has
-finished its calls. The app starts the Piper voice again by itself, at most once a minute. Only one
-voice talks at a time, and the calls keep their order: while the Windows voice
-still has calls to say, new calls wait behind them, and it waits while Piper
-finishes its own.
+- the app starts it again by itself, at once the first time, then after 5, 15
+  and 60 seconds if it keeps stopping;
+- it then says the calls that were waiting, urgent ones first. A call no longer
+  true is left out: "Box this lap." after the pit entry, an urgent call more
+  than 30 seconds old, an information call more than 8 seconds old;
+- a call it was in the middle of is said again from the start; one it stops on
+  three times is left out.
+
+So if the Piper voice cannot run at all, the calls are not spoken; they are
+still on the screens. The Setup page's Voice panel then says why, for example
+"The calls wait for this voice: the voice helper is loading." To hear the calls
+meanwhile, pick the Windows voice yourself.
 
 ### How figures are said
 
@@ -5771,28 +5772,30 @@ Press the **Screen** chip in the main screen's top bar (see
 
 ### A robot voice instead of the British one
 
-That is the Windows voice. It says the calls whenever the Piper voice cannot
-(see [When the Windows voice says the calls instead](#when-the-windows-voice-says-the-calls-instead)).
-Look at the Setup page's Voice panel (`/setup`): the note under the pickers
-says why.
+That is the Windows voice. It speaks only when it is the voice picked: choose a
+Piper voice in the start window or on the Setup page (`/setup`), and check the
+app was not started with `--voice-engine windows`.
 
-- **"Windows voice" is picked** in the Voice panel or the start window, or the app was started with
-  `--voice-engine windows`. Pick a Piper voice.
-- **No Piper voices in the picker**, with "Piper voice: the Piper voice is not
-  in this build" or "... files are missing": the `voice` folder is not next to
-  `RaceEngineer.exe`. Unzip the whole zip again into a new folder.
-- **From source**, "the Piper voice is not set up": run
-  `python tools/setup_voice.py` in the project folder, then start the app
-  again.
-- **"the voice helper is loading"** just after the app starts: wait a second.
-  Calls said before then come in the Windows voice.
-- **"Piper stopped"**, or "the voice helper stopped ...": it is started again
-  by itself within a minute. If it keeps stopping, restart the app, and send us
-  the note.
-- The note goes as soon as Piper is ready and the Windows voice has finished
-  its calls.
+With "Piper if installed, else Windows" picked, it also speaks when the Piper
+voice is not there:
+
+- **The download**: the `voice` folder is not next to `RaceEngineer.exe`. Unzip
+  the whole zip again into a new folder.
+- **From source**: run `python tools/setup_voice.py` in the project folder, then
+  start the app again.
+
+### No voice at all
+
+Look at the Setup page's Voice panel: the note under the pickers says why.
+
+- **"The calls wait for this voice: ..."**: the Piper voice is loading or has
+  stopped, and is started again by itself (see
+  [If the Piper voice stops](#if-the-piper-voice-stops)). If it keeps stopping,
+  restart the app, and send us the note.
+- **"Piper voice: ..."**: the Piper voice is picked, and its files are not there.
+  Put them back as above, or pick the Windows voice.
 - Antivirus software can block `voice\RaceEngineerVoice.exe`, a second program
-  the app starts. If it does, the calls stay in the Windows voice.
+  the app starts.
 
 ## Privacy and safety
 
@@ -6002,10 +6005,10 @@ says why.
   checked in tests and by writing calls to files, and samples made by its own
   voice program were listened to and approved. It has not yet been used in a
   real race.
-- **If the Piper voice hangs** part-way through its calls, the calls it still
-  had are said in the Windows voice about 5 seconds after the call it was
-  saying should have ended. A call that was being said when it hung can be
-  heard twice: better than losing a box call.
+- **If the Piper voice hangs** part-way through its calls, it is started again
+  about 8 seconds after the call it was saying should have ended (12 if none of
+  its calls is urgent or about traffic), and says them then. A call that was
+  being said when it hung can be heard twice.
 - Le Mans Ultimate's window froze twice on one day with the app attached; the
   cause is not known, and a race later that day ran cleanly. See
   [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#open-problem-the-games-window-froze-twice).

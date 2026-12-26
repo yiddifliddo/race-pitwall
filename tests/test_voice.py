@@ -390,7 +390,7 @@ class AnnouncerTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: player.started == ["one two"]))
 
 
-# -- the Piper helper, faked: the fall-backs ------------------------------------------------------
+# -- the Piper helper, faked: only the voice chosen speaks ------------------------------------------------------
 
 class FakeHelper:
     """A stand-in for the helper process: what was sent to it, and what it says back."""
@@ -447,27 +447,53 @@ class Recorder(QuietSpeaker):
         self.lines = []
 
 
-class FallbackTests(unittest.TestCase):
+class ChosenVoiceTests(unittest.TestCase):
+    """Only the voice chosen speaks. The Piper helper loading, stopped or stuck: its lines are kept and
+    said by it once it is back, and the Windows voice never says one."""
+
     def setUp(self):
         self.clock = Clock()
 
-    def ready(self, sp):
-        sp.warm()
+    def speaker(self, *helpers, engine="piper", **kw):
+        sp = Recorder(self.clock, list(helpers), engine=engine, **kw)
+        self.events = []
+        sp.on_event = lambda line, status, info: self.events.append((line.text, status, info.get("why")))
+        self.addCleanup(sp.close)
+        return sp
+
+    def is_ready(self, sp):
         sp.helper.reply({"ready": True, "load_s": 0.7})
         self.assertTrue(wait_until(lambda: sp.piper.state == "ready"))
 
+    def ready(self, sp):
+        sp.warm()
+        self.is_ready(sp)
+
+    def taken(self, sp, *ids):
+        for i in ids:
+            sp.helper.reply({"id": i, "status": "queued"})
+        self.assertTrue(wait_until(lambda: all(sp.piper._pending[i]["acked"] for i in ids)))
+
+    def after(self, sp, seconds):
+        self.clock.t += seconds
+        sp.piper.check()
+
+    @staticmethod
+    def said(helper):
+        return [m["say"] for m in helper.sent if "say" in m]
+
     def test_with_the_helper_ready_the_lines_go_to_it(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+        sp = self.speaker(FakeHelper())
         self.ready(sp)
         self.assertTrue(sp.say("Fuel ratio too low. Set 0.95."))
         self.assertEqual(sp.helper.sent, [{"id": 1, "say": "Fuel ratio too low. Set nought point ninety-five.",
                                            "speaker": "p254", "speed": 0.85, "urgent": True}])
         self.assertEqual(sp.lines, [])
         st = sp.status()
-        self.assertEqual((st["engine"], st["helper"], st["fallback"]), ("piper", "ready", None))
+        self.assertEqual((st["engine"], st["helper"], st["waiting"]), ("piper", "ready", None))
         self.assertEqual(st["engines"], ["piper", "windows"])
 
-    def test_missing_helper(self):
+    def test_auto_is_windows_only_where_piper_is_not_installed(self):
         sp = QuietSpeaker()                                       # no Piper installed
         with self.assertRaises(ValueError):
             sp.set_engine("piper")
@@ -477,163 +503,389 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(len(sp.lines), 1)
         self.assertEqual(sp.status()["engines"], ["windows"])
 
-    def test_a_helper_that_does_not_start(self):
-        sp = Recorder(self.clock, [OSError("no such file")], engine="piper")
-        sp.say("Box this lap.")
-        self.assertEqual([l.text for l in sp.lines], ["Box this lap."])
-        self.assertEqual(sp.piper.state, "failed")
-        self.assertIn("did not start", sp.status()["fallback"])
+    def test_piper_chosen_and_not_there_is_no_voice_at_all(self):
+        sp = QuietSpeaker(engine="piper")                         # chosen earlier, its folder since removed
+        self.assertFalse(sp.available)
+        self.assertFalse(sp.say("Box now."))
+        self.assertEqual((sp.lines, sp.engine, sp.last), ([], "piper", "Box now."))
+        self.assertIn("not installed", sp.status()["piper_problem"])
 
-    def test_lines_while_it_loads_go_to_windows(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+    def test_lines_while_it_loads_are_said_by_it_once_loaded(self):
+        sp = self.speaker(FakeHelper())
         sp.warm()
-        sp.say("Box next lap.")
-        self.assertEqual([l.text for l in sp.lines], ["Box next lap."])
-        self.assertIn("loading", sp.status()["fallback"])
-        self.assertEqual(sp.helper.sent, [])
-
-    def test_not_ready_within_ten_seconds(self):
-        sp = Recorder(self.clock, [FakeHelper(), FakeHelper()], engine="piper")
-        sp.warm()
-        first = sp.helper
-        self.clock.t += 10.5
         sp.say("Box in 3 laps.")
-        self.assertTrue(first.killed)
-        self.assertEqual(sp.piper.state, "failed")
-        self.assertIn("not ready within 10 s", sp.status()["fallback"])
-        self.assertEqual([l.text for l in sp.lines], ["Box in three laps."])
+        sp.say("Box next lap.")
+        self.assertIn("loading", sp.status()["waiting"])
+        self.assertFalse(sp.free())
+        self.assertTrue(sp.urgent_busy())
+        self.assertEqual(sp.helper.sent, [])
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: len(self.said(sp.helper)) == 2))
+        self.assertEqual(self.said(sp.helper), ["Box in three laps.", "Box next lap."])
+        self.assertEqual((sp.lines, sp.status()["waiting"]), ([], None))
 
-    def test_a_crash_hands_the_unsaid_lines_to_windows(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+    def test_a_crash_mid_call_the_helper_comes_back_and_says_it(self):
+        first, second = FakeHelper(), FakeHelper()
+        sp = self.speaker(first, second)
         self.ready(sp)
         sp.say("Box this lap. Fuel, 64 litres.", urgent=True)
-        sp.helper.reply({"id": 1, "status": "queued"})
-        sp.helper.die()
-        self.assertTrue(wait_until(lambda: sp.lines))
-        self.assertEqual(sp.lines[0].text, "Box this lap. Fuel, sixty-four litres.")
-        self.assertTrue(sp.lines[0].urgent)
-        self.assertEqual(sp.piper.state, "failed")
-        self.assertIn("stopped", sp.status()["fallback"])
+        self.taken(sp, 1)
+        first.die()
+        self.assertTrue(wait_until(lambda: sp.piper.state == "failed" and sp._held))
+        self.after(sp, 0.5)                                        # the watch's next look: started at once
+        self.assertEqual((sp.popens, sp.piper.state), (2, "starting"))
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: self.said(second)))
+        self.assertEqual(self.said(second), ["Box this lap. Fuel, sixty-four litres."])
+        self.assertEqual(sp.lines, [])
+        self.assertEqual([s for _, s, _ in self.events], ["queued", "held", "queued"])
 
-    def test_a_line_the_helper_cannot_say_goes_to_windows(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+    def test_a_helper_taking_lines_and_not_saying_them_is_started_again(self):
+        for kw, limit in (({"urgent": True}, 8.0), ({"urgent": False, "priority": voice.TRAFFIC, "stale_s": 20.0}, 8.0),
+                          ({"urgent": False, "stale_s": 20.0}, 12.0)):
+            with self.subTest(kw):
+                first, second = FakeHelper(), FakeHelper()
+                sp = self.speaker(first, second)
+                self.ready(sp)
+                sp.say("Box this lap.", **kw)
+                self.taken(sp, 1)
+                self.after(sp, limit - 0.1)
+                self.assertEqual(sp.piper.state, "ready")         # slow is not stopped
+                self.after(sp, 0.2)
+                self.assertEqual(sp.piper.state, "failed")
+                self.assertTrue(first.killed)
+                self.after(sp, 0.5)
+                self.is_ready(sp)
+                self.assertTrue(wait_until(lambda: self.said(second) == ["Box this lap."]))
+                self.assertEqual(sp.lines, [])
+
+    def test_an_urgent_line_behind_a_slow_info_line_has_its_own_time(self):
+        sp = self.speaker(FakeHelper())
+        self.ready(sp)
+        sp.say("Gap ahead 2.4 seconds.", urgent=False)
+        self.taken(sp, 1)
+        self.after(sp, 3.5)
+        sp.say("Box this lap.", urgent=True)
+        self.taken(sp, 2)
+        self.after(sp, 7.9)                                        # 11.4 s after the info line
+        self.assertEqual(sp.piper.state, "ready")
+        self.after(sp, 0.2)
+        self.assertEqual(sp.piper.state, "failed")
+        self.assertEqual([h.text for h in sp._held], ["Box this lap."])    # the old gap line is not kept
+
+    def test_a_line_waiting_too_long_is_dropped_not_said_late(self):
+        sp = self.speaker(FakeHelper())
+        sp.warm()
+        sp.say("Gap ahead 2.4 seconds.", urgent=False, stale_s=3.0)
+        sp.say("Fuel for 8 laps.", urgent=False)
+        self.clock.t += 5.0
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: self.said(sp.helper)))
+        self.assertEqual(sp.helper.sent, [{"id": 2, "say": "Fuel for eight laps.", "speaker": "p254", "speed": 0.85,
+                                           "urgent": False, "stale_s": 3.0}])    # what is left of its 8 s
+        self.assertIn(("Gap ahead two point four seconds.", "dropped", "stale"), self.events)
+
+    def test_the_lines_kept_follow_the_rules_of_waiting_lines(self):
+        sp = self.speaker(FakeHelper())
+        sp.warm()
+        sp.say("Gap ahead 2.4 seconds.", urgent=False)
+        sp.say("Hypercar, 3 seconds.", urgent=False, priority=voice.TRAFFIC, tag="traffic")
+        sp.say("Hypercar, 1 second.", urgent=False, priority=voice.TRAFFIC, tag="traffic")
+        sp.say("Box, box. Box this lap.", urgent=True, until={"lap": 12, "at": 12.9, "track": True})
+        sp.say("Box in 3 laps.", urgent=True)
+        self.assertEqual([h.id for h in sp._held], [4, 5, 3])      # urgent first, in their order
+        self.assertEqual({(s, w) for _, s, w in self.events if s == "dropped"},
+                         {("dropped", "an urgent call came"), ("dropped", "a newer call came")})
+        sp.set_moment({"lap": 12, "frac": 0.95, "in_pit": False})  # past the pit entry
+        self.assertEqual([h.id for h in sp._held], [5, 3])
+        sp.clear()                                                 # a new session
+        self.assertEqual(sp._held, [])
+        self.assertIn(("Box in three laps.", "dropped", "session over"), self.events)
+        self.is_ready(sp)
+        self.assertEqual(self.said(sp.helper), [])
+
+    def test_one_line_it_cannot_say_is_tried_three_times_and_dropped(self):
+        sp = self.speaker(FakeHelper())
         self.ready(sp)
         sp.say("Box now.")
-        sp.helper.reply({"id": 1, "status": "error", "error": "no speaker p999 in this voice"})
-        self.assertTrue(wait_until(lambda: sp.lines))
-        self.assertEqual(sp.lines[0].text, "Box now.")
-        self.assertEqual(sp.piper.state, "ready")                 # one bad line does not stop the helper
-        # The list "says" it at once and Piper is ready, so there is no note left to show; the
-        # note while the Windows voice says it is in OneVoiceAtATimeTests.
-        self.assertIsNone(sp.status()["fallback"])
+        for n in (2, 3, 3):
+            sp.helper.reply({"id": 1, "status": "error", "error": "cannot make it"})
+            self.assertTrue(wait_until(lambda: len(self.said(sp.helper)) == n))
+        self.assertTrue(wait_until(lambda: ("Box now.", "dropped", voice.UNSAYABLE) in self.events))
+        self.assertEqual((sp.piper.state, sp._held, sp.lines, len(self.said(sp.helper))), ("ready", [], [], 3))
+
+    def test_a_line_that_stops_the_helper_is_not_tried_for_ever(self):
+        helpers = [FakeHelper() for _ in range(10)]
+        sp = self.speaker(*helpers)
+        self.ready(sp)
+        sp.say("Box now.", stale_s=60.0)
+        for _ in range(50):
+            h = sp.helper
+            if sp.piper.state == "ready" and sp.piper._pending:
+                h.reply({"id": 1, "status": "playing", "audio_s": 2.0})
+                h.die()
+                self.assertTrue(wait_until(lambda: sp.piper.state == "failed" and (sp._held or not sp.piper._pending)))
+            self.after(sp, 1.0)
+            if sp.piper.state == "starting":
+                self.is_ready(sp)
+                time.sleep(0.05)
+        self.assertEqual(sum(len(self.said(h)) for h in helpers), voice.TRIES)
+        self.assertIn(("Box now.", "dropped", voice.UNSAYABLE), self.events)
+
+    def test_an_info_call_is_left_with_the_app_while_the_voice_is_down(self):
+        sp = self.speaker(FakeHelper())
+        self.assertTrue(sp.free())
+        sp.warm()
+        self.assertFalse(sp.free())
+        self.is_ready(sp)
+        self.assertTrue(sp.free())
+        sp.helper.die()
+        self.assertTrue(wait_until(lambda: not sp.free()))
+        sp.on = False                                              # nothing to be said: nothing held up
+        self.assertTrue(sp.free())
+
+    def test_a_line_of_the_last_session_is_not_said_after_a_restart(self):
+        second = FakeHelper()
+        sp = self.speaker(FakeHelper(), second)
+        self.ready(sp)
+        sp.say("Box now.")
+        self.taken(sp, 1)
+        sp.clear()                                                 # a stuck helper never drops it itself
+        sp.helper.die()
+        self.assertTrue(wait_until(lambda: ("Box now.", "dropped", "session over") in self.events))
+        self.after(sp, 0.5)
+        self.is_ready(sp)
+        self.assertEqual((sp._held, self.said(second)), ([], []))
+
+    def test_switched_off_the_lines_waiting_are_dropped_but_not_the_voice_test(self):
+        sp = self.speaker(FakeHelper())
+        sp.warm()
+        sp.say("Box now.")
+        sp.on = False
+        sp.say("Race engineer voice check. Box this lap.", even_if_off=True)
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: self.said(sp.helper)))
+        self.assertEqual(self.said(sp.helper), ["Race engineer voice check. Box this lap."])
+        self.assertIn(("Box now.", "dropped", "voice off"), self.events)
+
+    def test_a_new_speaker_says_every_line_not_being_said_yet(self):
+        sp = self.speaker(FakeHelper())
+        sp.warm()
+        sp.say("Box in 3 laps.")                                   # kept while it loads, as p254
+        sp.configure(speaker="p228")
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: self.said(sp.helper)))
+        self.assertEqual(sp.helper.sent[-1]["speaker"], "p228")
+        first = sp.helper.sent[-1]["id"]
+        sp.helper.reply({"id": first, "status": "queued"})
+        sp.helper.reply({"id": first, "status": "playing", "audio_s": 2.0})
+        sp.say("Box next lap.")                                    # waiting in the helper, as p228
+        old = sp.helper.sent[-1]["id"]
+        sp.configure(speaker="p254")
+        self.assertEqual([m for m in sp.helper.sent if "clear" in m], [{"clear": voice.CHANGED}])
+        sp.helper.reply({"id": old, "status": "dropped", "why": voice.CHANGED})
+        self.assertTrue(wait_until(lambda: "say" in sp.helper.sent[-1]))
+        self.assertEqual((sp.helper.sent[-1]["say"], sp.helper.sent[-1]["speaker"]), ("Box next lap.", "p254"))
+        self.assertEqual(sorted(sp.piper._pending), [first, old])      # the one being said is left alone
+        self.assertNotIn(("Box next lap.", "dropped", voice.CHANGED), self.events)
+
+    def test_a_new_speaker_after_a_restart_still_takes_the_lines_waiting(self):
+        second = FakeHelper()
+        sp = self.speaker(FakeHelper(), second)
+        self.ready(sp)
+        sp.say("Box now.")
+        self.taken(sp, 1)
+        sp.helper.die()                                            # the line is lost, and kept
+        self.assertTrue(wait_until(lambda: sp.piper.state == "failed" and sp._held))
+        self.after(sp, 0.5)
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: self.said(second) == ["Box now."]))
+        sp.configure(speaker="p228")
+        second.reply({"id": 1, "status": "dropped", "why": voice.CHANGED})
+        self.assertTrue(wait_until(lambda: len(self.said(second)) == 2))
+        self.assertEqual([m["speaker"] for m in second.sent if "say" in m], ["p254", "p228"])
+
+    def test_switched_to_windows_a_line_given_back_late_never_takes_the_place_of_a_newer_one(self):
+        clock, helper = self.clock, FakeHelper()
+        win = TimedWindows(clock)
+        sp = Speaker(on=True, engine="piper", windows=win, clock=clock,
+                     piper=PiperVoice(["fake"], popen=lambda *a, **k: helper, clock=clock, timers=False))
+        self.addCleanup(sp.close)
+        sp.warm()
+        helper.reply({"ready": True})
+        self.assertTrue(wait_until(lambda: sp.piper.state == "ready"))
+        sp.say("Old call.", stale_s=30.0, tag="bernie")            # the helper is stuck: no answer
+        sp.configure(engine="windows")
+        sp.say("New call.", stale_s=30.0, tag="bernie")
+        clock.t += 6.0
+        sp.piper.check()                                           # given up on
+        self.assertTrue(wait_until(lambda: bool(win.started)))
+        clock.t += 5.0
+        time.sleep(0.3)
+        self.assertEqual(win.started, ["New call."])
+
+    def test_a_helper_that_no_longer_reads_is_stopped_and_never_holds_up_the_app(self):
+        # A real process and a real pipe: it says it is ready and then never reads its input.
+        def popen(*a, **k):
+            return subprocess.Popen([sys.executable, "-c", "import time; print('{\"ready\": true}', flush=True); "
+                                                           "time.sleep(60)"], **k)
+        piper = PiperVoice(["fake"], popen=popen)
+        self.addCleanup(piper.close)
+        lost = []
+        piper.on_lost = lambda line, why: lost.append(line.text)
+        piper.start()
+        self.assertTrue(wait_until(lambda: piper.state == "ready", 10.0))
+        first = piper._proc
+        self.assertTrue(piper.send(Line("Box this lap.", True, piper.clock(), 1, "p254", 0.85,
+                                        until={"lap": 9, "frac": 0.5})))
+        done = threading.Event()
+
+        def updates():
+            for n in range(400):                                   # more than the pipe holds
+                piper.set_moment({"lap": 5, "frac": n / 1000, "in_pit": False})
+            done.set()
+        threading.Thread(target=updates, daemon=True).start()
+        self.assertTrue(done.wait(12.0))
+        self.assertTrue(wait_until(lambda: lost == ["Box this lap."], 5.0))
+        self.assertIsNotNone(first.wait(5.0))
+
+    def test_after_close_nothing_is_said_or_started(self):
+        sp = self.speaker(FakeHelper(), FakeHelper())
+        self.ready(sp)
+        sp.close()
+        self.assertFalse(sp.say("Box now."))
+        self.assertEqual(sp.popens, 1)
 
     def test_a_said_line_is_not_said_again(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+        first, second = FakeHelper(), FakeHelper()
+        sp = self.speaker(first, second)
         self.ready(sp)
         sp.say("Box now.")
         for status in ("queued", "playing", "done"):
-            sp.helper.reply({"id": 1, "status": status})
+            first.reply({"id": 1, "status": status})
         self.assertTrue(wait_until(lambda: not sp.piper._pending))
-        sp.helper.die()
+        first.die()
         self.assertTrue(wait_until(lambda: sp.piper.state == "failed"))
-        self.assertEqual(sp.lines, [])
+        self.after(sp, 0.5)
+        self.is_ready(sp)
+        self.assertEqual((self.said(second), sp.lines), ([], []))
 
-    def test_a_slow_helper_and_the_restart_once_a_minute(self):
-        sp = Recorder(self.clock, [FakeHelper(), FakeHelper()], engine="piper")
+    def test_a_broken_pipe_keeps_the_line(self):
+        first, second = FakeHelper(), FakeHelper()
+        sp = self.speaker(first, second)
         self.ready(sp)
-        sp.say("Box next lap.")                                    # sent, never answered
-        self.clock.t += 3.5
-        sp.say("Tyre warning. The rear left is nearly at the wear limit.")
-        self.assertEqual([l.text for l in sp.lines],
-                         ["Box next lap.", "Tyre warning. The rear left is nearly at the wear limit."])
-        self.assertIn("stopped answering", sp.status()["fallback"])
-        self.clock.t += 30.0
-        sp.say("Box this lap.")                                    # under a minute: no restart yet
-        self.assertEqual(sp.popens, 1)
-        self.clock.t += 31.0
-        sp.say("Box, box. Box this lap.")                          # a minute on: started again
-        self.assertEqual(sp.popens, 2)
-        self.assertEqual(sp.piper.state, "starting")
-        sp.helper.reply({"ready": True})
-        self.assertTrue(wait_until(lambda: sp.piper.state == "ready"))
-        sp.say("Box in 3 laps.")
-        self.assertEqual(sp.helper.sent[-1]["say"], "Box in three laps.")
-        self.assertIsNone(sp.status()["fallback"])
-
-    def test_a_broken_pipe_falls_back_at_once(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
-        self.ready(sp)
-        sp.helper.broken = True
+        first.broken = True
         sp.say("Box now.")
-        self.assertEqual([l.text for l in sp.lines], ["Box now."])
-        self.assertEqual(sp.piper.state, "failed")
+        self.assertEqual((sp.piper.state, [h.text for h in sp._held], sp.lines), ("failed", ["Box now."], []))
+        self.assertIn("stopped", sp.status()["waiting"])
+        self.after(sp, 0.5)
+        self.is_ready(sp)
+        self.assertTrue(wait_until(lambda: self.said(second) == ["Box now."]))
 
-    def test_an_urgent_line_on_windows_stops_the_helpers_info_line(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
-        self.ready(sp)
-        sp.piper.send = lambda line: False                        # this line cannot go to the helper
-        sp.say("Box now.", urgent=True)
-        self.assertEqual(sp.helper.sent, [{"drop_info": True}])
+    def test_a_helper_that_keeps_stopping_is_tried_less_often(self):
+        sp = self.speaker(*[OSError("no such file") for _ in range(20)])
+        sp.say("Box this lap.")
+        self.assertEqual((sp.popens, sp.piper.state, sp.lines), (1, "failed", []))
+        self.assertIn("did not start", sp.status()["waiting"])
+        started = [0]
+        for t in range(1, 160):
+            n = sp.popens
+            self.after(sp, 1.0)
+            if sp.popens > n:
+                started.append(t)
+        self.assertEqual(started, [0, 1, 6, 21, 81, 141])          # at once, then 5, 15, 60, 60 s
+        sp._flush()                                                # (the watch's, every half second)
+        self.assertEqual((sp._held, sp.lines), ([], []))           # over 30 s old: not said late
+
+    def test_not_ready_in_thirty_seconds_it_is_started_again(self):
+        first = FakeHelper()
+        sp = self.speaker(first, FakeHelper())
+        sp.warm()
+        self.after(sp, 29.0)                                       # a PC busy loading the game
+        self.assertEqual(sp.piper.state, "starting")
+        self.after(sp, 1.5)
+        self.assertTrue(first.killed)
+        self.after(sp, 0.5)
+        self.assertEqual((sp.popens, sp.piper.state), (2, "starting"))
 
     def test_the_windows_voice_is_used_when_chosen(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="windows")
+        sp = self.speaker(FakeHelper(), engine="windows")
         sp.say("Box now.")
-        self.assertEqual(sp.popens, 0)                            # the helper is never started
-        self.assertEqual(len(sp.lines), 1)
-        self.assertIsNone(sp.status()["fallback"])
+        self.after(sp, 60.0)
+        self.assertEqual(sp.popens, 0)                             # the helper is never started
+        self.assertEqual((len(sp.lines), sp.status()["waiting"]), (1, None))
 
-    def test_a_line_taken_but_never_said_goes_to_windows(self):
-        # The helper answers "queued" (its reading thread still works) and then never says it.
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+    def test_windows_chosen_while_lines_wait_says_them_and_leaves_the_helper_alone(self):
+        sp = self.speaker(FakeHelper(), FakeHelper())
         self.ready(sp)
-        sp.say("Box this lap. Fuel, 64 litres.")
-        sp.helper.reply({"id": 1, "status": "queued"})
-        self.assertTrue(wait_until(lambda: sp.piper._pending[1]["acked"]))
-        for _ in range(60):
-            self.clock.t += 1.0
-            sp.piper.check()
-        self.assertEqual([l.text for l in sp.lines], ["Box this lap. Fuel, sixty-four litres."])
-        self.assertEqual(sp.piper.state, "failed")
-        self.assertIn("stopped saying", sp.status()["fallback"])
+        sp.helper.die()
+        self.assertTrue(wait_until(lambda: sp.piper.state == "failed"))
+        sp.say("Box now.")
+        self.assertEqual(sp.lines, [])
+        sp.configure(engine="windows")
+        self.assertEqual([l.text for l in sp.lines], ["Box now."])
+        self.after(sp, 120.0)
+        self.assertEqual(sp.popens, 1)
+
+    def test_closed_it_is_not_started_again(self):
+        sp = self.speaker(FakeHelper(), FakeHelper())
+        self.ready(sp)
+        sp.helper.die()
+        self.assertTrue(wait_until(lambda: sp.piper.state == "failed"))
+        sp.close()
+        self.after(sp, 120.0)
+        self.assertEqual((sp.popens, sp.piper.state), (1, "off"))
+
+    def test_closed_while_it_is_being_started_no_helper_is_left(self):
+        late = FakeHelper()
+        piper = PiperVoice(["fake-helper"], popen=lambda *a, **k: (piper.close(), late)[1], clock=self.clock, timers=False)
+        self.assertFalse(piper.start())
+        self.assertEqual((late.killed, piper.state), (True, "off"))
 
     def test_a_long_line_being_said_is_given_its_time(self):
-        sp = Recorder(self.clock, [FakeHelper()], engine="piper")
+        sp = self.speaker(FakeHelper())
         self.ready(sp)
         sp.say("Box this lap. Driver change. Energy to 100 percent. Fuel, 64 litres. New tyres.")
-        sp.say("Gap ahead 2.4 seconds.", urgent=False)
+        sp.say("Gap ahead 2.4 seconds.", urgent=False, stale_s=60.0)
         for msg in ({"id": 1, "status": "queued"}, {"id": 2, "status": "queued"},
                     {"id": 1, "status": "playing", "audio_s": 8.0}):
             sp.helper.reply(msg)
         self.assertTrue(wait_until(lambda: sp.piper._busy_until > self.clock.t))
-        self.clock.t += 12.0                                       # 8 s of speech, and a margin
-        sp.piper.check()
+        self.after(sp, 15.0)                                       # 8 s of speech, and a margin
         self.assertEqual(sp.piper.state, "ready")
         sp.helper.reply({"id": 1, "status": "done"})              # said; the gap line is next
         self.assertTrue(wait_until(lambda: 1 not in sp.piper._pending))
-        self.clock.t += 4.0
-        sp.piper.check()
+        self.after(sp, 11.0)
         self.assertEqual(sp.piper.state, "ready")
-        self.clock.t += 2.0                                        # but the gap line never starts
-        sp.piper.check()
+        self.after(sp, 2.0)                                        # but the gap line never starts
         self.assertEqual(sp.piper.state, "failed")
-        self.assertEqual([l.text for l in sp.lines], ["Gap ahead two point four seconds."])
+        self.assertEqual([h.id for h in sp._held], [2])
 
-    def test_the_watchdog_runs_the_checks_by_itself(self):
-        helper = FakeHelper()
-        piper = PiperVoice(["fake-helper"], popen=lambda *a, **k: helper, clock=self.clock)
+    def test_the_watch_brings_it_back_by_itself(self):
+        helpers = [FakeHelper(), FakeHelper()]
+        made = []
+
+        def popen(*a, **k):
+            made.append(helpers.pop(0))
+            return made[-1]
+        piper = PiperVoice(["fake-helper"], popen=popen, clock=self.clock)
         piper.WATCH_EVERY_S = 0.02
-        lost = []
-        piper.on_lost = lambda line, why: lost.append((line.text, why))
-        self.addCleanup(piper.close)
-        piper.start()
-        helper.reply({"ready": True})
+        win = FakeWindows()
+        sp = Speaker(on=True, engine="piper", windows=win, piper=piper, clock=self.clock)
+        self.addCleanup(sp.close)
+        sp.warm()
+        made[0].reply({"ready": True})
         self.assertTrue(wait_until(lambda: piper.state == "ready"))
-        piper.send(Line("box now", True, self.clock(), 1, "p254", 0.85))
-        helper.reply({"id": 1, "status": "queued"})
-        self.assertTrue(wait_until(lambda: piper._pending[1]["acked"]))
-        self.clock.t += 30.0
-        self.assertTrue(wait_until(lambda: lost))
-        self.assertEqual(lost[0][0], "box now")
+        sp.say("Box now.")
+        made[0].reply({"id": 1, "status": "queued"})
+        self.assertTrue(wait_until(lambda: piper._pending and piper._pending[1]["acked"]))
+        self.clock.t += 9.0                                        # stuck
+        self.assertTrue(wait_until(lambda: len(made) == 2))
+        made[1].reply({"ready": True})
+        self.assertTrue(wait_until(lambda: self.said(made[1]) == ["Box now."]))
+        self.assertIsNone(sp._windows)                             # the Windows voice was never even made
+        sp.close()
+        self.assertTrue(wait_until(lambda: not piper._watching))
 
 
 class TimedWindows:
@@ -664,117 +916,110 @@ class TimedWindows:
 
 
 class OneVoiceAtATimeTests(unittest.TestCase):
-    """The Piper helper and the Windows voice never talk at once, and the calls keep their order:
-    while the Windows voice still has lines of its own, new lines join its queue, and it waits
-    while the helper is still saying lines it was given."""
-    BOX = "Box this lap. Driver change. Energy to 100 percent. Fuel, 64 litres. New tyres. Rejoin P14 in class."
+    """The voice changed in the settings while a call is being said: the two never talk at once."""
 
     def setUp(self):
         self.clock = Clock()
         self.win = TimedWindows(self.clock)
-        self.helpers = [FakeHelper(), FakeHelper()]
-
-        def popen(*a, **k):
-            self.helper = self.helpers.pop(0)
-            return self.helper
-
-        piper = PiperVoice(["fake-helper"], popen=popen, clock=self.clock, timers=False)
-        piper.RESTART_EVERY_S = 0.0                                # recover at once, for the test
-        self.sp = Speaker(on=True, engine="piper", windows=self.win, piper=piper, clock=self.clock)
+        self.helper = FakeHelper()
+        piper = PiperVoice(["fake-helper"], popen=lambda *a, **k: self.helper, clock=self.clock, timers=False)
+        self.sp = Speaker(on=True, engine="windows", windows=self.win, piper=piper, clock=self.clock)
         self.addCleanup(self.sp.close)
 
-    def ready(self):
-        self.sp.warm()
+    def to_piper(self):
+        self.sp.configure(engine="piper")
         self.helper.reply({"ready": True})
         self.assertTrue(wait_until(lambda: self.sp.piper.state == "ready"))
 
-    @staticmethod
-    def said(helper):
-        return [m["say"] for m in helper.sent if "say" in m]
-
-    def windows_idle(self):
-        return self.sp._windows is None or self.sp._windows.idle()
-
-    def run_windows(self, seconds):
-        for _ in range(int(seconds * 2)):
-            self.clock.t += 0.5
-            time.sleep(0.03)                                       # the Windows voice's own thread steps
-
-    def test_after_a_crash_the_recovered_helper_waits_for_the_windows_voice(self):
-        self.ready()
-        first = self.helper
-        self.sp.say(self.BOX, urgent=True)
-        first.reply({"id": 1, "status": "queued"})
-        first.reply({"id": 1, "status": "playing", "audio_s": 9.0})
-        first.die()                                                # crashed mid-call: Windows says it
-        self.assertTrue(wait_until(lambda: len(self.win.started) == 1))
-        self.sp.say("Box, box. Box this lap.", urgent=True)       # restarts the helper; Windows says it
-        second = self.helper
-        self.assertIsNot(second, first)
-        second.reply({"ready": True})
-        self.assertTrue(wait_until(lambda: self.sp.piper.state == "ready"))
-        self.sp.say("Gap behind 1.8 seconds.", urgent=False)
-        self.sp.say("The front left tyre has failed. Box this lap.", urgent=True)
-        self.assertEqual(self.said(second), [])                    # nothing talks over the Windows voice
-        self.run_windows(40)
-        self.assertTrue(self.windows_idle())
-        self.assertEqual(self.win.started, [spoken(self.BOX), "Box, box. Box this lap.",
-                                            "The front left tyre has failed. Box this lap."])
-        self.sp.say("Fastest sector 2, 31.42.", urgent=False)    # Windows is quiet: back to Piper
-        self.assertEqual(self.said(second), ["Fastest sector two, thirty-one point four two."])
-        self.assertEqual(self.win.started[-1], "The front left tyre has failed. Box this lap.")
-
-    def test_lines_said_while_it_loads_keep_their_order(self):
-        self.sp.warm()
-        self.sp.say("Box in 3 laps.", urgent=True)                # loading: Windows says it
-        self.helper.reply({"ready": True})
-        self.assertTrue(wait_until(lambda: self.sp.piper.state == "ready"))
-        self.sp.say("Box next lap.", urgent=True)                  # Windows is still talking
-        self.assertEqual(self.said(self.helper), [])
-        self.run_windows(10)
-        self.assertEqual(self.win.started, ["Box in three laps.", "Box next lap."])
-
-    def test_a_line_the_helper_fails_waits_until_the_helper_is_quiet(self):
-        self.ready()
-        self.sp.say("Box this lap.", urgent=True)
-        self.sp.say("Fuel ratio too low. Set 0.95.", urgent=True)
-        self.assertEqual(len(self.said(self.helper)), 2)
-        for msg in ({"id": 1, "status": "queued"}, {"id": 2, "status": "queued"},
-                    {"id": 1, "status": "error", "error": "cannot make it"},
-                    {"id": 2, "status": "playing", "audio_s": 3.0}):
-            self.helper.reply(msg)
-        self.assertTrue(wait_until(lambda: self.sp._windows is not None and not self.sp._windows.idle()))
-        time.sleep(0.2)
-        self.assertEqual(self.win.started, [])                     # the helper is still saying line 2
-        self.helper.reply({"id": 2, "status": "done"})
-        self.assertTrue(wait_until(lambda: self.win.started == ["Box this lap."]))
-
-    def test_the_fallback_note_goes_once_piper_is_ready_and_windows_is_quiet(self):
-        # It used to stay up until Piper said the next line, however long that took.
-        self.sp.warm()
-        self.sp.say("Box in 3 laps.", urgent=True)                # loading: Windows says it (3 s)
-        self.assertIn("loading", self.sp.status()["fallback"])
-        self.helper.reply({"ready": True})
-        self.assertTrue(wait_until(lambda: self.sp.piper.state == "ready"))
+    def test_from_windows_to_piper_the_next_line_waits_for_the_one_being_said(self):
+        self.sp.say("Box in 3 laps.", urgent=True)
         self.assertTrue(wait_until(lambda: self.win.started == ["Box in three laps."]))
-        self.assertIn("loading", self.sp.status()["fallback"])    # Windows is still saying it
-        self.run_windows(5)
-        self.assertTrue(wait_until(self.windows_idle))
-        self.assertIsNone(self.sp.status()["fallback"])           # gone, with no new line
-        self.assertEqual(self.said(self.helper), [])
+        self.to_piper()
+        self.sp.say("Box next lap.", urgent=True)
+        self.assertEqual([m for m in self.helper.sent if "say" in m], [])
+        self.clock.t += 5.0
+        self.assertTrue(wait_until(self.sp._windows.idle))
+        self.sp.set_moment(None)                                   # the app's next update
+        self.assertEqual([m["say"] for m in self.helper.sent if "say" in m], ["Box next lap."])
+        self.assertEqual(self.win.started, ["Box in three laps."])
 
-    def test_the_note_for_one_line_piper_could_not_say_goes_when_windows_has_said_it(self):
-        self.ready()
-        self.sp.say("Box now.", urgent=True)
-        for msg in ({"id": 1, "status": "queued"},
-                    {"id": 1, "status": "error", "error": "no speaker p999 in this voice"}):
+    def test_from_windows_to_piper_the_lines_waiting_are_pipers(self):
+        for text in ("Box in 3 laps.", "Box next lap.", "Fuel ratio too low."):
+            self.sp.say(text, urgent=True)
+        self.assertTrue(wait_until(lambda: self.win.started == ["Box in three laps."]))
+        self.to_piper()
+        self.clock.t += 5.0
+        self.assertTrue(wait_until(self.sp._windows.idle))
+        self.sp.set_moment(None)
+        self.assertEqual([m["say"] for m in self.helper.sent if "say" in m], ["Box next lap.", "Fuel ratio too low."])
+        self.assertEqual(self.win.started, ["Box in three laps."])
+
+    def test_from_piper_to_windows_the_next_line_waits_for_the_one_being_said(self):
+        self.to_piper()
+        self.sp.say("Box this lap.", urgent=True)
+        for msg in ({"id": 1, "status": "queued"}, {"id": 1, "status": "playing", "audio_s": 3.0}):
             self.helper.reply(msg)
-        self.assertTrue(wait_until(lambda: self.win.started == ["Box now."]))
-        self.assertIn("p999", self.sp.status()["fallback"])       # while Windows says it
-        self.run_windows(3)
-        self.assertTrue(wait_until(self.windows_idle))
-        self.assertIsNone(self.sp.status()["fallback"])
-        self.assertEqual(self.sp.piper.state, "ready")
+        self.sp.configure(engine="windows")
+        self.sp.say("Fuel ratio too low. Set 0.95.", urgent=True)
+        time.sleep(0.2)
+        self.assertEqual(self.win.started, [])
+        self.helper.reply({"id": 1, "status": "done"})
+        self.assertTrue(wait_until(lambda: len(self.win.started) == 1))
+
+
+# -- the helper's lines made ahead, with a player that makes no sound -----------------------------
+
+class MadeAheadTests(unittest.TestCase):
+    """voice_helper.serve(): the lines made ahead give way to a line to say."""
+
+    class Player:
+        def __init__(self):
+            self.order, self.cached, self.playing = [], 0, False
+            self.making, self.go = threading.Event(), threading.Event()
+
+        def cache(self, text, speaker, speed):
+            self.order.append(("ahead", text))
+            self.making.set()
+            self.go.wait(5)
+            self.cached += 1
+            return True
+
+        def prepare(self, line):
+            self.order.append(("say", line.text))
+            return line
+
+        def start(self, handle):
+            self.playing = True
+
+        def busy(self):
+            return self.playing
+
+        def stop(self):
+            self.playing = False
+
+        def close(self):
+            pass
+
+    def test_none_is_begun_while_a_line_is_to_be_said_or_being_said(self):
+        from race_engineer import voice_helper
+        player, lines, out = self.Player(), queue.Queue(), []
+        t = threading.Thread(target=voice_helper.serve, args=(iter(lines.get, None), out.append, player),
+                             daemon=True)
+        t.start()
+        who = {"speaker": "p228", "speed": 0.85}
+        lines.put(json.dumps({"cache": ["One.", "Two.", "Three."], **who}))
+        self.assertTrue(player.making.wait(5))                     # "One." is being made
+        lines.put(json.dumps({"id": 1, "say": "Out lap.", "urgent": False, **who}))
+        self.assertTrue(wait_until(lambda: ("say", "Out lap.") in player.order))
+        player.go.set()
+        self.assertTrue(wait_until(lambda: any(m.get("status") == "playing" for m in out)))
+        time.sleep(0.3)
+        self.assertEqual(player.order, [("ahead", "One."), ("say", "Out lap.")])
+        player.playing = False                                     # said: the rest are made now
+        self.assertTrue(wait_until(lambda: player.cached == 3))
+        self.assertEqual(player.order[2:], [("ahead", "Two."), ("ahead", "Three.")])
+        lines.put(None)
+        t.join(5)
 
 
 # -- the real helper, in dry-run ------------------------------------------------------------------
@@ -893,7 +1138,7 @@ class HelperProtocolTests(unittest.TestCase):
 
         sp = QuietSpeaker()
         sp.piper = PiperVoice(PIPER, popen=popen)
-        sp.piper.on_lost = sp._lost
+        sp.piper.on_lost, sp.piper.on_tick = sp._lost, sp._flush
         sp.set_engine("piper")
         self.addCleanup(sp.close)
         sp.warm()
@@ -902,11 +1147,33 @@ class HelperProtocolTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: sp.piper.state == "ready", 15))
         sp.say("Fuel ratio too low. Set 0.95.")
         self.assertTrue(wait_until(lambda: list(Path(self.out).glob("*-urgent-1.wav")), 15))
-        sp.configure(speaker="p999")                               # not in the voice: Windows says it
+        events = []
+        sp.on_event = lambda line, status, info: events.append((status, info.get("why")))
+        sp.configure(speaker="p999")                               # not in the voice: dropped, and never Windows
         sp.say("Box now.")
-        self.assertTrue(wait_until(lambda: sp.lines, 15))
-        self.assertEqual(sp.lines[0].text, "Box now.")
-        self.assertEqual(sp.piper.state, "ready")
+        self.assertTrue(wait_until(lambda: ("dropped", voice.UNSAYABLE) in events, 15))
+        self.assertEqual((sp.lines, sp.piper.state), ([], "ready"))
+
+    def test_the_real_helper_killed_in_a_call_comes_back_and_says_it(self):
+        procs = []
+
+        def popen(*a, **k):
+            procs.append(subprocess.Popen(*a, env=self.env, **k))
+            return procs[-1]
+
+        win = FakeWindows()
+        sp = Speaker(on=True, engine="piper", speaker="p228", windows=win, piper=PiperVoice(PIPER, popen=popen))
+        self.addCleanup(lambda: (sp.close(), [(p.wait(timeout=30), p.stdout.close(), p.stderr.close()) for p in procs]))
+        events = []
+        sp.on_event = lambda line, status, info: events.append((line.text, status, info.get("voice")))
+        sp.say("Box this lap. Fuel, 64 litres. New tyres.")        # before it is even loaded
+        text = "Box this lap. Fuel, sixty-four litres. New tyres."
+        self.assertTrue(wait_until(lambda: (text, "playing", "piper") in events, 30))
+        procs[0].kill()                                            # part way through the call
+        self.assertTrue(wait_until(lambda: (text, "done", "piper") in events, 30))
+        self.assertEqual(len(procs), 2)
+        self.assertEqual({v for _, _, v in events}, {"piper"})
+        self.assertIsNone(sp._windows)
 
 
 VENV_PY = ROOT / ".venv-voice" / "Scripts" / "python.exe"
@@ -1036,7 +1303,7 @@ class OptionTests(unittest.TestCase):
     def test_piper_chosen_but_not_installed(self):
         self.run.find_piper = lambda home, packaged: (None, "the Piper voice is not set up")
         self.save(engine="piper")
-        self.assertEqual(self.choose()["voice_engine"], "auto")      # the Windows voice, and the reason shown
+        self.assertEqual(self.choose()["voice_engine"], "piper")     # as set: never the Windows voice instead
         with self.assertRaises(SystemExit):
             self.choose("--voice-engine", "piper")
 
@@ -1124,7 +1391,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.app.speaker.lines[-1].text, "Race engineer voice check. Box this lap.")
         self.assertTrue(self.app.speaker.lines[-1].urgent)
-        for key in ("engine", "speaker", "speed", "engines", "helper", "fallback"):
+        for key in ("engine", "speaker", "speed", "engines", "helper", "waiting"):
             self.assertIn(key, reply)
 
     def test_the_state_reports_the_voice(self):
@@ -1158,7 +1425,7 @@ class PageTests(unittest.TestCase):
         for text in ('id="v-voice"', 'id="v-speed"', 'id="v-test"', 'id="v-traffic"', "/api/voice",
                      "Piper p254 · Surrey male", "Piper p226 · Surrey male", "Piper p232 · Southern English male",
                      "Piper p228 · Southern English female", "Windows voice", "0.75", "0.85", "1.0",
-                     "Using the Windows voice for now", "postVoice({ test: true })"):
+                     "The calls wait for this voice", "postVoice({ test: true })"):
             self.assertIn(text, page)
 
     def test_the_main_page_has_no_voice_panel(self):

@@ -96,9 +96,9 @@ class OverTests(unittest.TestCase):
 
     def test_every_line_has_a_limit(self):
         ann = Announcer(FakePlayer(Clock()), clock=Clock(), thread=False)
-        self.assertEqual(ann._limit(Line("Box this lap.", True, 0.0)), URGENT_STALE_S)
-        self.assertEqual(ann._limit(Line("Gap ahead 2 seconds.", False, 0.0)), voice.STALE_S)
-        self.assertEqual(ann._limit(Line("Hypercar, 1 second.", False, 0.0, priority=TRAFFIC, stale_s=0.8)), 0.8)
+        self.assertEqual(voice.line_limit(Line("Box this lap.", True, 0.0)), URGENT_STALE_S)
+        self.assertEqual(voice.line_limit(Line("Gap ahead 2 seconds.", False, 0.0)), voice.STALE_S)
+        self.assertEqual(voice.line_limit(Line("Hypercar, 1 second.", False, 0.0, priority=TRAFFIC, stale_s=0.8)), 0.8)
         self.assertEqual(URGENT_STALE_S, 30.0)
 
 

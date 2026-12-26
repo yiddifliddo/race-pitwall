@@ -1495,7 +1495,7 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
   },
   "server_time": 1797046087.9713619,
   "voice": {"on": false, "available": true, "last": null, "engine": "windows", "speaker": "p254",
-            "speed": 0.85, "engines": ["windows"], "helper": "missing", "fallback": null,
+            "speed": 0.85, "engines": ["windows"], "helper": "missing", "waiting": null,
             "piper_problem": "the Piper voice is not installed"},
   "claude": {"installed": false, "sdk_version": null, "credential": null, "status": "off",
              "model": "claude-opus-5-5", "last_error": null, "text": "Off (--no-claude)"}
@@ -2943,14 +2943,14 @@ true` added, is the answer to [`POST /api/voice`](#post-apivoice).
 | Key | Type | Meaning |
 |---|---|---|
 | `on` | bool | Spoken calls on or off (the pit screen's switch, `--voice`). |
-| `available` | bool | This PC can speak: Windows' voice is there (Windows only), or the Piper helper is installed. |
+| `available` | bool | The voice chosen can speak on this PC: the Piper helper is installed, or Windows' voice is there (Windows only). |
 | `last` | string or null | The last line given to the voice, as written on screen (figures, not words). That can be a pit call, a gap call ("Gap ahead 2.4 seconds.") or a sector call ("Fastest sector 2, 31.42."). `--gap-calls off` and `--sector-calls off` stop those two; they are not switched from the pages. |
 | `engine` | string | The voice chosen: `"piper"` or `"windows"` (`--voice-engine auto` is reported as the one it picked). |
 | `speaker` | string | The Piper voice's VCTK speaker, for example `"p254"`. Kept with the Windows voice too. |
 | `speed` | number | 0.6 to 1.3; 1 is the voice's own speed. The Windows voice follows it (Rate 1 at 0.85, its old rate). |
 | `engines` | list | The voices this PC has: `["piper", "windows"]`, or `["windows"]` when the Piper voice is not installed. |
 | `helper` | string | The Piper helper: `"missing"` (not installed), `"off"` (not started: it starts when the voice is on or Piper is picked), `"starting"`, `"ready"` or `"failed"`. |
-| `fallback` | string or null | With `engine` `"piper"`: why the last line was said by the Windows voice, for example "the voice helper is loading"; null again once the helper is ready and the Windows voice has nothing left to say, or once a line has gone to Piper. Always null with the Windows voice. |
+| `waiting` | string or null | With `engine` `"piper"`: why the calls wait for it, for example "the voice helper is loading"; null when it is ready. Always null with the Windows voice, which never takes over from Piper. |
 | `piper_problem` | string or null | When `helper` is `"missing"` or `"failed"`: why, for example "the Piper voice is not set up (run: python tools/setup_voice.py)". |
 
 A pit call is always urgent: it cuts off a gap or sector line being said, and

@@ -5,9 +5,10 @@ Two voices, behind one Speaker:
   - Piper ("en_GB-vctk-medium", a neural British voice) runs in voice_helper.py, a separate
     process that loads the voice once and keeps it loaded. This module never imports the speech
     engine: it talks to the helper over its stdin and stdout, one JSON object a line.
-  - Windows' own voice, through a hidden PowerShell process, as before. It is also the fallback:
-    whenever the Piper helper is missing, still loading, stopped or fails a line, that line is
-    said by the Windows voice, so a box call is never lost because of the helper.
+  - Windows' own voice, through a hidden PowerShell process, as before.
+Only the voice chosen in the settings speaks: neither ever takes over from the other. While the
+Piper helper is loading or has stopped, its lines are kept (Speaker._held, the same rules as a
+waiting line below) and said by it once it is back; it is started again by itself.
 
 The order calls are said in (Announcer, the same rules for both voices). Three levels:
 urgent (2: anything about the stop or the tyres), traffic (1: a faster car behind, a blue flag,
@@ -48,9 +49,9 @@ traffic.py) and info (0: gaps, sectors, the weather).
 
 Each line may carry the call's number in the session (`cid`), when its figures were read
 (`worded_at`, the PC's clock) and the radio log it belongs to (`owner`): Speaker.on_event(line,
-status, info) reports "queued", "playing", "done", "interrupted", "dropped", "error" and "fallback"
-for every line, from either voice, with "voice": "piper" or "windows", the voice that really has
-it (the radio log, radiolog.py).
+status, info) reports "queued", "playing", "done", "interrupted", "dropped", "error" and "held"
+(kept until the Piper voice is back) for every line, from either voice, with "voice": "piper" or
+"windows", the voice that has it (the radio log, radiolog.py).
 
 Numbers are worded for speech only when said (spoken()): "Fuel ratio 0.60." is said "Fuel ratio
 nought point sixty." (both places, as the game's menu shows it); the screens and the API keep the
@@ -96,6 +97,9 @@ URGENT_STALE_S = 30.0                  # an urgent line with no limit of its own
 # a new session is not lost: nothing is to be said again for it.
 LOST_WHY = ("stale", "an urgent call came", "a traffic call came", "a more urgent call came",
             "an urgent call went to the other voice")   # (the Piper helper's, voice_helper.py drop_info)
+UNSAYABLE = "the voice could not say it"   # a line the Piper helper failed, or stopped on, TRIES times
+TRIES = 3
+CHANGED = "another voice was chosen"        # the helper gives back the lines it has not begun (give_back)
 
 
 def lost_line(status: str, why: str | None = None) -> bool:
@@ -235,6 +239,14 @@ class Line:
 
 def _num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def line_limit(line: Line, stale_s: float = STALE_S) -> float:
+    """How long a line may wait before it starts: its own limit, else URGENT_STALE_S for an urgent
+    line and the info limit (8 s) for the others."""
+    if line.stale_s is not None:
+        return line.stale_s
+    return URGENT_STALE_S if line.rank == URGENT else stale_s
 
 
 def clean_until(until) -> dict | None:
@@ -398,6 +410,13 @@ class Announcer:
                 self._superseded = why
             self.moment = None
 
+    def take_waiting(self) -> list:
+        """The lines waiting, no longer this voice's: another voice was chosen (Speaker.configure)."""
+        with self.lock:
+            lines = list(self.queue)
+            self.queue.clear()
+        return lines
+
     def urgent_busy(self) -> bool:
         """An urgent line is being said, made or waiting (a traffic call would wait behind it)."""
         with self.lock:
@@ -407,8 +426,7 @@ class Announcer:
     def _past(self, line: Line) -> str | None:
         """Why the line is not to be started now (None: it may be): past its time limit, or no
         longer true at the car's moment."""
-        limit = self._limit(line)
-        if limit is not None and self.clock() - line.at > limit:
+        if self.clock() - line.at > line_limit(line, self.stale_s):
             return "stale"
         return over(line.until, self.moment)
 
@@ -467,13 +485,6 @@ class Announcer:
             self.current = line
             self._event(line, "playing", **(handle.get("info", {}) if isinstance(handle, dict) else {}))
             return 0.05
-
-    def _limit(self, line: Line) -> float | None:
-        """How long the line may wait before it starts: its own limit, else URGENT_STALE_S for an
-        urgent line and the info limit (8 s) for the others."""
-        if line.stale_s is not None:
-            return line.stale_s
-        return URGENT_STALE_S if line.rank == URGENT else self.stale_s
 
     def _run(self) -> None:
         while not self._closed:
@@ -695,25 +706,35 @@ def speaker_ids(command: list[str] | None) -> set[str]:
 
 class PiperVoice:
     """The client side of the Piper helper (voice_helper.py): starts it, sends it lines, and hears
-    back. A line it cannot say (not ready, stopped, failed, no answer) is handed to `on_lost(line,
-    why)`, which says it with the Windows voice. Restarted at most once a minute after a failure.
+    back. A line it could not say (stopped, no answer, failed) is handed back to `on_lost(line,
+    why)`: the Speaker keeps it and gives it to the helper again.
 
-    Watched all the time it runs (check(), every half second): it must be ready within 10 s, take
-    each line within 3 s, and keep saying the lines it took. While it has lines to say, the next
-    one must start or end within 5 s of the line before ending (or of being sent, when it was
-    quiet); a line being said is given its own length first. If not, it is stopped and every line
-    it still had goes to the Windows voice."""
-    READY_TIMEOUT_S = 10.0
-    ACK_TIMEOUT_S = 3.0
-    STALL_S = 5.0
+    Watched all the time (a thread, every half second: check(), then `on_tick`): it must be ready
+    within 30 s, take each line within 5 s, and keep saying the lines it took. While it has lines to
+    say, the next one must start or end within 12 s of the line before ending (or of being sent, when
+    it was quiet), or within 8 s while it has an urgent or traffic line; a line being said is given
+    its own length first. If not, it is stopped. A helper that has stopped is started again by
+    itself while `keep` is set (the Piper voice is the one chosen): at once the first time, then 5,
+    15 and 60 s after its last start if it stops again with no line said to the end (RETRY_S).
+
+    Why that patient: on a PC short of processor time while a game loads, a line that takes half a
+    second to make can take several, and stopping a helper that is only slow makes the call later."""
+    READY_TIMEOUT_S = 30.0
+    ACK_TIMEOUT_S = 5.0
+    STALL_S = 8.0                                      # with an urgent or a traffic line to say
+    STALL_INFO_S = 12.0                                # with nothing but info lines to say
+    LOCK_TIMEOUT_S = 2.0         # the lock is never held this long, unless a write to the helper is stuck
     WATCH_EVERY_S = 0.5
-    RESTART_EVERY_S = 60.0
+    RETRY_S = (0.0, 5.0, 15.0, 60.0)                   # after its last start, by failures in a row
 
     def __init__(self, command: list[str] | None, *, why_missing: str = "", popen=subprocess.Popen,
                  clock=time.monotonic, on_lost=None, timers: bool = True):
         self.command = command
         self.popen, self.clock, self.on_lost, self.timers = popen, clock, on_lost, timers
         self.on_event = None                           # (line, status, info): what became of each line
+        self.on_tick = None                            # called when it gets ready and at every check
+        self.on_back = None                            # called with a line given back (give_back)
+        self.keep = True                               # start it again by itself when it stops
         self.state = "off" if command else "missing"   # missing, off, starting, ready, failed
         self.reason: str | None = None if command else (why_missing or "the Piper voice is not installed")
         self.info: dict = {}
@@ -722,6 +743,8 @@ class PiperVoice:
         self._proc = None
         self._started_at: float | None = None
         self._pending: dict[int, dict] = {}            # id -> {"line", "sent", "acked"}
+        self._failures = 0                             # in a row, with no line said to the end since
+        self._watching = False
         self._progress_at = 0.0                        # when it last started, ended or dropped a line
         self._busy_until = 0.0                         # when the line it is saying should end
         self._lock = threading.RLock()
@@ -731,50 +754,85 @@ class PiperVoice:
 
     # starting and stopping
     def start(self) -> bool:
-        """Start the helper unless it is running or was started less than a minute ago."""
+        """Start the helper unless it is running, or stopped too short a while ago (RETRY_S). The
+        program is started with the lock free: that can take a moment on a busy PC."""
         with self._lock:
             if self.command is None or self.state in ("starting", "ready"):
                 return self.state in ("starting", "ready")
-            if self._started_at is not None and self.clock() - self._started_at < self.RESTART_EVERY_S:
+            self._ensure_watch()
+            if self.state == "failed" and self.clock() < self._retry_at():
                 return False
             self._started_at = self.clock()
-            try:
-                proc = self.popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE,
-                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            except OSError as exc:
-                self.state, self.reason = "failed", f"the voice helper did not start: {exc}"
-                return False
-            self._proc, self.state = proc, "starting"
             self.generation += 1
+            gen = self.generation
+            self.state, self.reason, self._proc = "starting", "the voice helper is loading", None
             self.cached = 0
             self._moment_sent = None                   # a new helper knows nothing of where the car is
-            self.reason = "the voice helper is loading"
-            threading.Thread(target=self._read, args=(proc,), daemon=True, name="piper-out").start()
-            if getattr(proc, "stderr", None) is not None:
-                threading.Thread(target=self._read_err, args=(proc,), daemon=True, name="piper-err").start()
-            if self.timers:
-                threading.Thread(target=self._watch, args=(proc,), daemon=True, name="piper-watch").start()
-            return True
+        try:
+            proc = self.popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as exc:
+            self._fail(f"the voice helper did not start: {exc}", gen=gen)
+            return False
+        with self._lock:
+            wanted = self.generation == gen and self.state == "starting"
+            if wanted:
+                self._proc = proc
+        if not wanted:                                 # closed, or given up on, while it was being started
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            return False
+        threading.Thread(target=self._read, args=(proc,), daemon=True, name="piper-out").start()
+        if getattr(proc, "stderr", None) is not None:
+            threading.Thread(target=self._read_err, args=(proc,), daemon=True, name="piper-err").start()
+        return True
 
-    def _watch(self, proc) -> None:
-        """The timeouts in check(), run every half second for as long as this helper is the one."""
-        while self._proc is proc:
+    def _retry_at(self) -> float:
+        """When a helper that has stopped may be started again (RETRY_S)."""
+        if self._started_at is None or not self._failures:
+            return -math.inf
+        return self._started_at + self.RETRY_S[min(self._failures, len(self.RETRY_S)) - 1]
+
+    def _ensure_watch(self) -> None:
+        """The watch thread runs (the lock held)."""
+        if self.timers and not self._watching:
+            self._watching = True
+            threading.Thread(target=self._watch, daemon=True, name="piper-watch").start()
+
+    def _watch(self) -> None:
+        """check() and `on_tick`, every half second for as long as the helper runs or is wanted."""
+        while True:
             time.sleep(self.WATCH_EVERY_S)
             try:
                 self.check()
             except Exception:                          # noqa: BLE001 - the watch must keep going
                 pass
+            self._tick()
+            with self._lock:
+                if not self.keep and self.state not in ("starting", "ready"):
+                    self._watching = False
+                    return
+
+    def _tick(self) -> None:
+        if self.on_tick is not None:
+            try:
+                self.on_tick()
+            except Exception:                          # noqa: BLE001 - the watch must keep going
+                pass
 
     def talking(self) -> bool:
-        """The helper still has lines to say (the Windows voice waits for it)."""
+        """The helper still has lines to say."""
         with self._lock:
             return bool(self._pending)
 
     def close(self) -> None:
         with self._lock:
+            self.keep = False
             proc, self._proc = self._proc, None
-            if self.state in ("starting", "ready"):
+            if self.state != "missing":
                 self.state = "off"
             self._pending.clear()
         if proc is not None:
@@ -783,12 +841,14 @@ class PiperVoice:
             except OSError:
                 pass
 
-    def _fail(self, why: str, proc=None) -> None:
+    def _fail(self, why: str, proc=None, gen: int | None = None) -> None:
         with self._lock:
-            if proc is not None and proc is not self._proc:
-                return                                 # an old helper's last words
+            if proc is not None and proc is not self._proc or gen is not None and gen != self.generation \
+                    or self.state not in ("starting", "ready"):
+                return                                 # an old helper's last words, or closed
             old, self._proc = self._proc, None
             self.state, self.reason = "failed", why
+            self._failures += 1
             lost = [p["line"] for p in self._pending.values()]
             self._pending.clear()
         if old is not None:
@@ -805,7 +865,8 @@ class PiperVoice:
 
     # the conversation
     def send(self, line: Line) -> bool:
-        """Hand a line to the helper. False if it is not ready (the caller says it another way)."""
+        """Hand a line to the helper. False if it is not ready (the caller keeps the line). One that
+        has waited for the helper already is sent with what is left of its time limit."""
         with self._lock:
             if self.state != "ready" or self._proc is None:
                 return False
@@ -816,6 +877,9 @@ class PiperVoice:
             for key in ("priority", "stale_s", "tag", "until"):
                 if getattr(line, key) is not None:
                     req[key] = getattr(line, key)
+            waited = self.clock() - line.at
+            if waited > 0.5:
+                req["stale_s"] = round(max(0.1, line_limit(line) - waited), 2)
             try:
                 if line.until is not None and self._moment != self._moment_sent:
                     self._write_moment()             # where the car is, before the line that needs it
@@ -873,12 +937,28 @@ class PiperVoice:
         """A new session: the helper drops every line still waiting (the one being said finishes)."""
         with self._lock:
             self._moment = self._moment_sent = None
+            for p in self._pending.values():           # should it stop now: not to be said again (_lost)
+                p["line"].extra["over"] = why
             if self.state == "ready" and self._proc is not None and self._pending:
                 try:
                     self._proc.stdin.write((json.dumps({"clear": why}) + "\n").encode("utf-8"))
                     self._proc.stdin.flush()
                 except (OSError, ValueError):
                     pass
+
+    def give_back(self) -> None:
+        """Another voice, speaker or speed was chosen: the helper drops every line it has not begun, and
+        each comes back by `on_back` as it says so. (Only the helper knows which one it has begun: one
+        that is starting now is never said twice.) From one that has stopped they come back by _lost."""
+        with self._lock:
+            if self.state != "ready" or self._proc is None or not self._pending:
+                return
+            try:
+                self._proc.stdin.write((json.dumps({"clear": CHANGED}) + "\n").encode("utf-8"))
+                self._proc.stdin.flush()
+            except (OSError, ValueError):
+                return
+            self._moment_sent = None                   # (a clear forgets where the car is)
 
     def urgent_pending(self) -> bool:
         """The helper has an urgent line it is saying or still to say."""
@@ -896,22 +976,51 @@ class PiperVoice:
                     pass
 
     def check(self) -> None:
-        """Timeouts: not ready within 10 s, a line not taken within 3 s, or lines taken but not
-        being said (nothing started or ended for 5 s after the line being said should have ended)."""
-        with self._lock:
+        """Timeouts: not ready within 30 s, a line not taken within 5 s, or lines taken but not
+        being said (nothing started or ended for 12 s after the line being said should have ended;
+        for 8 s with an urgent or traffic line to say, counted from when that line was sent if later).
+        A helper that has stopped is started again once it is due.
+        One that no longer reads can leave a write to it waiting for ever, with the lock held: it is
+        killed, which ends that write, and _read then finds it stopped."""
+        if not self._lock.acquire(timeout=self.LOCK_TIMEOUT_S):
+            proc = self._proc
+            if proc is not None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            return
+        try:
             now = self.clock()
-            if self.state == "starting" and self._started_at is not None \
+            again = self.keep and self.state == "failed" and now >= self._retry_at()
+            if again:
+                why = None
+            elif self.state == "starting" and self._started_at is not None \
                     and now - self._started_at > self.READY_TIMEOUT_S:
                 why = f"the voice helper was not ready within {self.READY_TIMEOUT_S:.0f} s"
             elif self.state == "ready" and any(not p["acked"] and now - p["sent"] > self.ACK_TIMEOUT_S
                                                for p in self._pending.values()):
                 why = "the voice helper stopped answering"
-            elif self.state == "ready" and self._pending \
-                    and now > max(self._progress_at, self._busy_until) + self.STALL_S:
+            elif self.state == "ready" and self._stalled(now):
                 why = "the voice helper stopped saying the lines it was given"
             else:
                 return
-        self._fail(why)
+            gen = self.generation
+        finally:
+            self._lock.release()
+        if again:
+            self.start()
+        else:
+            self._fail(why, gen=gen)
+
+    def _stalled(self, now: float) -> bool:
+        """Lines taken but not being said for too long (check(); the lock held)."""
+        if not self._pending:
+            return False
+        quiet_since = max(self._progress_at, self._busy_until)
+        sooner = [p["sent"] for p in self._pending.values() if p["line"].rank > INFO]
+        return now > quiet_since + self.STALL_INFO_S \
+            or bool(sooner) and now > max(quiet_since, min(sooner)) + self.STALL_S
 
     def _read(self, proc) -> None:
         for raw in proc.stdout:
@@ -932,12 +1041,16 @@ class PiperVoice:
                 self._stderr.append(text)
 
     def _heard(self, msg: dict, proc) -> None:
-        lost, report = None, None
+        if msg.get("ready"):
+            with self._lock:
+                if proc is not self._proc:
+                    return
+                self.state, self.reason, self.info = "ready", None, msg
+            self._tick()                               # the lines kept for it go now
+            return
+        lost, report, back = None, None, None
         with self._lock:
             if proc is not self._proc:
-                return
-            if msg.get("ready"):
-                self.state, self.reason, self.info = "ready", None, msg
                 return
             if isinstance(msg.get("cached"), int):    # phrases made and kept (cache())
                 self.cached = msg["cached"]
@@ -960,7 +1073,10 @@ class PiperVoice:
                         self._busy_until = now + audio_s
                     elif status in ("done", "interrupted"):
                         self._busy_until = now
-                if status in ("playing", "done", "dropped", "interrupted", "error"):
+                        self._failures = 0
+                if status == "dropped" and msg.get("why") == CHANGED:
+                    back = p["line"]
+                elif status in ("playing", "done", "dropped", "interrupted", "error"):
                     report = (p["line"], status, {k: v for k, v in msg.items() if k not in ("id", "status")})
                 if status in ("queued", "playing"):
                     p["acked"] = True
@@ -974,6 +1090,8 @@ class PiperVoice:
                 self.on_event(*report)
             except Exception:                          # noqa: BLE001 - a report must never stop the voice
                 pass
+        if back is not None and self.on_back is not None:
+            self.on_back(back)
         if lost == "fatal":
             self._fail(f"the voice helper failed: {msg.get('error', 'unknown error')}", proc)
         elif lost is not None:
@@ -983,8 +1101,10 @@ class PiperVoice:
 # -- the one Speaker the app uses -----------------------------------------------------------------
 
 class Speaker:
-    """Speaks the calls on this PC's default sound device, with the chosen voice (Piper or Windows),
-    falling back to the Windows voice line by line whenever the Piper helper cannot say it."""
+    """Speaks the calls on this PC's default sound device, with the voice chosen (Piper or Windows)
+    and never the other one. While the Piper helper is loading or has stopped, its lines are kept
+    (`_held`) and handed to it, in order, once it is ready; a kept line follows the rules of any
+    waiting one (its time limit, its `until`, its tag, an urgent call dropping the info lines)."""
 
     def __init__(self, on: bool = True, *, engine: str = "windows", speaker: str = DEFAULT_SPEAKER,
                  speed: float = DEFAULT_SPEED, piper_command: list[str] | None = None,
@@ -997,22 +1117,31 @@ class Speaker:
         self.speaker, self.speed = speaker, speed
         self._lock = threading.RLock()
         self._next_id = 0
-        self.fallback: str | None = None
+        self._held: list[Line] = []                 # the Piper voice's lines, waiting for its helper
+        self._closed = False
         self.windows_player = windows if windows is not None else WindowsPlayer(clock=clock)
         self._windows: Announcer | None = None
         self.piper = piper if piper is not None else PiperVoice(piper_command, why_missing=piper_reason,
                                                                 clock=clock)
         self.piper.on_lost = self._lost
+        self.piper.on_back = self._back
+        self.piper.on_tick = self._flush
         self.piper.on_event = lambda line, status, info: self._report(line, status, dict(info, voice="piper"))
         # (line, status, info) for every line, from either voice: the radio log (radiolog.py).
         self.on_event = None
         self.engine = "windows"
         self._cached: tuple | None = None        # (helper generation, speaker, speed, phrases) last sent
-        self.set_engine(engine)
+        if engine == "piper" and self.piper.command is None:
+            self.engine = "piper"                # chosen, and not there: no voice, never the other one
+        else:
+            self.set_engine(engine)
 
     @property
     def available(self) -> bool:
-        return bool(getattr(self.windows_player, "available", False)) or self.piper.command is not None
+        """The voice chosen can speak on this PC."""
+        if self.engine == "piper":
+            return self.piper.command is not None
+        return bool(getattr(self.windows_player, "available", False))
 
     def engines(self) -> list[str]:
         return [e for e, ok in (("piper", self.piper.command is not None),
@@ -1027,11 +1156,11 @@ class Speaker:
         if engine == "piper" and self.piper.command is None:
             raise ValueError(self.piper.reason or "the Piper voice is not installed")
         self.engine = engine
-        if engine == "windows":
-            self.fallback = None
+        self.piper.keep = engine == "piper"
 
     def configure(self, engine: str | None = None, speaker: str | None = None, speed: float | None = None) -> None:
         with self._lock:
+            before = (self.engine, self.speaker, self.speed)
             if engine is not None:
                 self.set_engine(engine)
             if speaker is not None:
@@ -1040,8 +1169,14 @@ class Speaker:
                 self.speed = speed
                 if hasattr(self.windows_player, "set_speed"):
                     self.windows_player.set_speed(speed)
+            if (self.engine, self.speaker, self.speed) != before:
+                # Every line not being said yet is the new choice's now, in the same order.
+                if self._windows is not None:
+                    self._held += self._windows.take_waiting()
+                self.piper.give_back()
         if self.engine == "piper":
             self.warm()
+        self._flush()
 
     def warm(self) -> None:
         """Start the Piper helper now, so the voice is loaded before the first call."""
@@ -1069,8 +1204,11 @@ class Speaker:
 
     def free(self) -> bool:
         """Nothing being said and nothing waiting, by either voice: an info call with live figures
-        may be handed over now (and is said at once, with the figures it was worded from)."""
-        return not self.piper.talking() and not self._windows_talking()
+        may be handed over now (and is said at once, with the figures it was worded from). Not
+        while the Piper voice is loading or has stopped: the app keeps its call till it is back."""
+        if self.on and self.engine == "piper" and self.piper.state in ("starting", "failed"):
+            return False
+        return not self._held and not self.piper.talking() and not self._windows_talking()
 
     def _report(self, line: Line, status: str, info: dict) -> None:
         if self.on_event is not None:
@@ -1091,36 +1229,79 @@ class Speaker:
         if not text:
             return False
         self.last, self.last_worded_at = text, worded_at
-        if not self.available or not (self.on or even_if_off):
+        if self._closed or not self.available or not (self.on or even_if_off):
             return False
         with self._lock:
             self._next_id += 1
             line = Line(spoken(text), urgent, self.clock(), self._next_id, self.speaker, self.speed,
                         priority=priority, stale_s=stale_s, tag=tag, cid=cid, worded_at=worded_at, owner=owner,
                         until=clean_until(until))
+            if even_if_off:
+                line.extra["even_if_off"] = True
             if self.engine == "piper":
-                self.piper.check()
-                if self.piper.state != "ready":
+                if self.piper.state == "off":
                     self.piper.start()
-                if self._windows_talking():
-                    # One voice at a time, in order: the Windows voice still has lines of its own
-                    # (said while the helper was loading, stopped or failed a line), so this one
-                    # joins its queue (an urgent one still cuts off its info line) rather than
-                    # having Piper talk over it. Piper takes over once Windows is quiet.
-                    self._to_windows(line)
-                    return True
-                if self.piper.state == "ready":
-                    # Reported before it is sent: the helper may answer "playing" at once.
-                    self._report(line, "queued", {"voice": "piper"})
-                    if self.piper.send(line):
-                        self.fallback = None
-                        if line.rank > INFO and self._windows is not None:
-                            self._windows.cut_info(drop_waiting=line.rank == URGENT)
-                        return True
-                    self._report(line, "fallback", {"why": "the voice helper stopped"})
-                self.fallback = self.piper.reason or "the voice helper is not ready"
-            self._to_windows(line)
+                if line.rank > INFO and self._windows is not None:    # (Windows was the choice a moment ago)
+                    self._windows.cut_info(drop_waiting=line.rank == URGENT)
+                self._held.append(line)
+                self._flush()
+                if any(h is line for h in self._held):
+                    self._report(line, "held", {"voice": "piper", "why": self.piper.reason or "the voice is busy"})
+            else:
+                self._to_windows(line)
             return True
+
+    def _flush(self) -> None:
+        """The lines kept for the Piper voice go to its helper as soon as it is ready (and the Windows
+        voice, if it was the choice a moment ago, is quiet: one voice at a time). With the Windows
+        voice chosen meanwhile, they are its lines now."""
+        if not self._held:
+            return
+        with self._lock:
+            if self.engine == "windows" and self._windows is not None:
+                self._held += self._windows.take_waiting()   # put in order with them: the newer call wins
+            self._tidy_held()
+            if self.engine == "windows":
+                held, self._held = self._held, []
+                for line in held:
+                    self._to_windows(line)
+                return
+            while self._held and self.piper.state == "ready" and not self._windows_talking():
+                line = self._held.pop(0)
+                line.speaker, line.speed = self.speaker, self.speed      # as chosen now
+                # Reported before it is sent: the helper may answer "playing" at once.
+                self._report(line, "queued", {"voice": "piper"})
+                if not self.piper.send(line):
+                    self._held.append(line)
+                    self._tidy_held()
+                    self._report(line, "held", {"voice": "piper", "why": self.piper.reason or "the voice helper stopped"})
+                    return
+
+    def _tidy_held(self) -> None:
+        """The lines kept, by the rules of waiting lines (the Announcer's), in the order they are to
+        be said; those no longer to be said are reported dropped (the lock held)."""
+        urgent = max((h.id for h in self._held if h.rank == URGENT), default=0)
+        newest: dict = {}
+        for h in self._held:
+            if h.tag is not None:
+                newest[h.tag] = max(newest.get(h.tag, 0), h.id)
+        now, keep = self.clock(), []
+        for h in self._held:
+            if not self.on and not h.extra.get("even_if_off"):
+                why = "voice off"
+            elif h.tag is not None and h.id < newest[h.tag]:
+                why = "a newer call came"
+            elif h.rank == INFO and h.id < urgent:
+                why = "an urgent call came"
+            elif now - h.at > line_limit(h):
+                why = "stale"
+            else:
+                why = over(h.until, self.moment)
+            if why is None:
+                keep.append(h)
+            else:
+                self._report(h, "dropped", {"why": why, "voice": "piper"})
+        self._held = sorted(keep, key=lambda h: (-h.rank, h.id))
 
     def set_moment(self, moment: dict | None) -> None:
         """Where the car is now, every update (the app: {"lap", "frac", "in_pit"}; None: not known):
@@ -1129,11 +1310,16 @@ class Speaker:
         if self._windows is not None:
             self._windows.set_moment(self.moment)
         self.piper.set_moment(self.moment)
+        self._flush()                            # (a line kept for the Piper voice, the same)
 
     def clear(self, why: str = "session over") -> None:
         """A new session: every line still waiting is dropped, by both voices (reported "dropped"
         with `why`). A line being said is let finish: an urgent line is never cut off."""
         self.moment = None
+        with self._lock:
+            held, self._held = self._held, []
+            for line in held:
+                self._report(line, "dropped", {"why": why, "voice": "piper"})
         if self._windows is not None:
             self._windows.clear(why)
         self.piper.clear(why)
@@ -1141,6 +1327,8 @@ class Speaker:
     def urgent_busy(self) -> bool:
         """An urgent line is being said or waits, by either voice: a traffic call made now would wait
         behind it (traffic.py holds its warning until it is over)."""
+        if any(h.rank == URGENT for h in list(self._held)):
+            return True
         return self.piper.urgent_pending() or (self._windows is not None and self._windows.urgent_busy())
 
     def _windows_talking(self) -> bool:
@@ -1171,15 +1359,32 @@ class Speaker:
         self._windows.add(line)
 
     def _lost(self, line: Line, why: str) -> None:
-        """The helper could not say a line: the Windows voice says it (an old info line is dropped
-        by the Announcer's own rule)."""
-        self._report(line, "fallback", {"why": why})
+        """The helper could not say a line: it is kept for it, and said once the helper is back,
+        unless its session is over or it has been tried TRIES times (it could be the line that stops
+        the helper). (With the Windows voice chosen meanwhile, that voice says it.)"""
         with self._lock:
-            self.fallback = why
-            self._to_windows(line)
+            line.extra["tries"] = line.extra.get("tries", 0) + 1
+            gone = line.extra.get("over") or (UNSAYABLE if line.extra["tries"] >= TRIES else None)
+            if gone or self._closed:
+                self._report(line, "dropped", {"why": gone or "closed", "voice": "piper"})
+                return
+            self._report(line, "held", {"voice": "piper", "why": why})
+            self._held.append(line)
+            self._flush()
+
+    def _back(self, line: Line) -> None:
+        """A line the helper had not begun when another voice was chosen: the one chosen now says it."""
+        with self._lock:
+            if line.extra.get("over") or self._closed:
+                self._report(line, "dropped", {"why": line.extra.get("over") or "closed", "voice": "piper"})
+                return
+            self._held.append(line)
+            self._flush()
 
     def close(self) -> None:
+        self._closed = True
         self.piper.close()
+        self._held = []
         if self._windows is not None:
             self._windows.close()
         if hasattr(self.windows_player, "close"):
@@ -1188,14 +1393,12 @@ class Speaker:
     def status(self) -> dict:
         with self._lock:
             helper = self.piper.state
-            if self.fallback is not None and helper == "ready" and not self._windows_talking():
-                # The Windows voice has said its lines and Piper is ready: the next line goes to
-                # Piper, so the note goes now rather than when Piper says that line.
-                self.fallback = None
-            fallback = self.fallback if self.engine == "piper" else None
+            waiting = None                             # why the voice chosen is not saying its lines now
+            if self.engine == "piper" and (helper == "failed" or helper == "starting" and self._held):
+                waiting = self.piper.reason
         return {"on": self.on, "available": self.available, "last": self.last,
                 "engine": self.engine, "speaker": self.speaker, "speed": self.speed,
-                "engines": self.engines(), "helper": helper, "fallback": fallback,
+                "engines": self.engines(), "helper": helper, "waiting": waiting,
                 "piper_problem": self.piper.reason if helper in ("missing", "failed") else None}
 
 

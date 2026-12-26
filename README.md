@@ -284,8 +284,8 @@ and troubleshooting, in plain words. This README is the project overview.
   run on the PC's own processor (no internet), speaker p254 (a Surrey male) at
   speed 0.85 by default. The start window (or the Setup page at `/setup`)
   picks one of four speakers or the Windows voice, and the
-  speed, with a **Test voice** button. Windows' own voice takes over any call the
-  Piper voice cannot say, so a box call is never lost.
+  speed, with a **Test voice** button. Only the voice picked
+  speaks; if the Piper voice stops, it is started again and says the call then.
 - **The game quieter while the engineer speaks** (Windows): as a call starts,
   Le Mans Ultimate or iRacing goes 30% quieter in the Windows volume mixer
   (the game's own volume only, on every output device; Discord, music and the
@@ -1514,10 +1514,10 @@ new choice to it at once. The choice is saved in `settings.json`, next to the lo
 folder, for the next start; `--voice-engine`, `--voice-speaker` and
 `--voice-speed` given on the command line win over it.
 
-If the Piper voice is missing, still loading, has stopped, or cannot say a
-line, that line is said in Windows' own voice and the Setup page's Voice panel says why. The
-helper is started again at most once a minute. Only one voice talks at a time,
-and the calls keep their order.
+Only the voice picked speaks; the Windows voice never takes over from the Piper
+voice. If the Piper voice is still loading or has stopped, its calls wait for it,
+it is started again by itself, and it says those still true. The Setup page's
+Voice panel says why they wait. Only one voice talks at a time.
 
 Figures are said in words, British style, when spoken; the screens keep the
 figures. "Fuel ratio 0.95." is said "Fuel ratio nought point ninety-five." (a
@@ -1856,8 +1856,8 @@ help. A port already in use exits with code 3.
 - The Piper voice has been checked by tests and by writing calls to WAV files,
   and samples made by its own voice program were listened to and approved. It
   has not yet been used in a race. It takes about 0.1 to 0.6 s to make a call before
-  saying it. If its helper hangs, the calls it still had are said in the
-  Windows voice about 5 s after its current line should have ended.
+  saying it. If its helper hangs, it is started again about 8 s
+  after its current line should have ended, and says the calls still true then.
 - If a game update changes the shared-memory layout, the reader must be updated.
   The Le Mans Ultimate reader refuses to run if the memory is smaller than it
   expects; the iRacing reader refuses a layout it does not know.

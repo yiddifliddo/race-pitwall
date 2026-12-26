@@ -447,6 +447,12 @@ def piper_ready() -> bool:
     return find_piper(ROOT, PACKAGED)[0] is not None
 
 
+def voice_news(saved: dict, seen: dict) -> dict:
+    """What of the saved voice was picked somewhere else (the Setup page) since the window last saw it:
+    {"engine", "speaker", "speed"}, only those that changed."""
+    return {k: saved[k] for k in ("engine", "speaker", "speed") if k in saved and saved[k] != seen.get(k)}
+
+
 def live_voice_body(now: dict, before: dict, *, piper: bool) -> dict:
     """What a running race engineer needs (POST /api/voice) to use the window's voice choice now: only
     what changed since `before`. `now` and `before`: {"engine", "speaker", "speed", "traffic"}. "auto"
@@ -465,16 +471,16 @@ def say_test(choice: dict, *, home: Path | None = None, packaged: bool | None = 
              ready_s: float = 15.0, said_s: float = 20.0, clock=time.monotonic, sleep=time.sleep) -> str:
     """Test voice with the race engineer stopped: the chosen voice (choice: engine, speaker, speed) says
     TEST_LINE on this PC through the voice's own code (voice.Speaker: the Piper helper, or Windows' own
-    voice). It waits for Piper to load first (else the line would go to the Windows voice while it
-    loads), then for the line to be said, then closes the voice. RACE_ENGINEER_VOICE_DRYRUN is honoured
+    voice), and never the other one. It waits for Piper to load first, then for the line to be said,
+    then closes the voice. RACE_ENGINEER_VOICE_DRYRUN is honoured
     as everywhere: nothing is played then. Runs on its own thread; returns the words to show, and never
     raises (a voice that cannot be made says so in the words), so the button always comes back."""
     speaker = None
     try:
         command, why = find_piper(ROOT if home is None else home, PACKAGED if packaged is None else packaged)
-        engine, note = choice.get("engine", "auto"), ""
+        engine = choice.get("engine", "auto")
         if engine == "piper" and command is None:
-            engine, note = "windows", f" The Piper voice is not here ({why}), so the Windows voice said it."
+            return f"The Piper voice is not here ({why})."
         speaker = (make_speaker or Speaker)(on=True, engine=engine, speaker=choice.get("speaker", DEFAULT_SPEAKER),
                                             speed=choice.get("speed", DEFAULT_SPEED), piper_command=command,
                                             piper_reason=why)
@@ -486,12 +492,16 @@ def say_test(choice: dict, *, home: Path | None = None, packaged: bool | None = 
             while speaker.piper.state not in ("ready", "failed", "missing") and clock() < deadline:
                 sleep(0.1)
             if speaker.piper.state != "ready":
-                note = " The Piper voice did not load in time, so the Windows voice said it."
+                return "The Piper voice did not load in time."
+        heard: list[str] = []
+        speaker.on_event = lambda line, status, info: heard.append(status)
         if not speaker.say(TEST_LINE, urgent=True):
             return "The voice did not take the line."
         deadline = clock() + said_s
         while not speaker.free() and clock() < deadline:
             sleep(0.1)
+        if "dropped" in heard or heard[-1:] == ["error"] or not speaker.free():
+            return "The voice did not say the line."
     except Exception as exc:                         # noqa: BLE001 - the window carries on
         return f"Test voice failed: {type(exc).__name__}"
     finally:
@@ -500,7 +510,7 @@ def say_test(choice: dict, *, home: Path | None = None, packaged: bool | None = 
                 speaker.close()
             except Exception:                        # noqa: BLE001 - closing a broken voice
                 pass
-    return "Voice tested." + note
+    return "Voice tested."
 
 
 def remove_key(port: int | None = None, *, environ=None, store=None, post=None) -> str:
@@ -949,6 +959,8 @@ def main(first_lines=(), started=None) -> None:
     started_with: dict = {}
     last_cmd: list[str] = []                     # the command the running race engineer was started with
 
+    voice_seen, voice_out = dict(voice), {"n": 0}   # the saved voice as last read; how many choices are on their way
+
     def current() -> dict:
         out = {}
         for k in DEFAULTS:
@@ -1280,7 +1292,26 @@ def main(first_lines=(), started=None) -> None:
         out.see("end")
         out.config(state="disabled")
 
+    def follow_voice() -> None:
+        """A voice picked on the Setup page is this window's choice too: shown here, and never put back
+        to the old one by a Start, a Restart or closing the window. Not while a choice made here is on
+        its way to the race engineer: that one is the newest."""
+        if timers.get("voice") or voice_out["n"]:
+            return
+        for key, val in voice_news(saved_voice(SETTINGS), voice_seen).items():
+            voice_seen[key] = val
+            if started_with:
+                started_with["voice"] = {**started_with.get("voice", {}), key: val}
+            if key == "engine":
+                v_engine.set(ENGINES[val])
+            elif key == "speaker":
+                v_speaker.set(f"{val} {SPEAKERS.get(val, '')}".strip())
+            else:
+                v_speed.set(val)
+                speed_label.config(text=f"{val:.2f}")
+
     def save_all() -> list[str]:
+        follow_voice()
         cur = current()
         problems = check(cur) + keys.problems(chosen_keys()["bind"])
         bad = results_problem(r_dir.get())
@@ -1289,6 +1320,7 @@ def main(first_lines=(), started=None) -> None:
         if not problems:
             save(cur)
             save_voice(SETTINGS, **chosen_voice())
+            voice_seen.update(chosen_voice())
             save_keys(chosen_keys())
             if (r_dir.get().strip() or None) != results_xml.saved_dir(SETTINGS):
                 results_xml.save_dir(SETTINGS, r_dir.get().strip() or None)
@@ -1361,16 +1393,21 @@ def main(first_lines=(), started=None) -> None:
         if port is None:
             return
         body = live_voice_body(now, voice_sent(), piper=piper)
+        voice_out["n"] += 1
 
         def work():
             tested_words = "The race engineer did not answer the voice test."
             try:
-                answer = api_post(port, "/api/voice", body) if body else {"ok": True}
-                answers.put(("voice", now, answer))
+                answer = None
+                try:
+                    answer = api_post(port, "/api/voice", body) if body else {"ok": True}
+                finally:
+                    answers.put(("voice", {**now, "sent": body}, answer))
                 if then_test:
                     tested = api_post(port, "/api/voice", {"test": True})
                     if isinstance(tested, dict) and tested.get("ok"):
-                        tested_words = ""
+                        tested_words = "" if tested.get("available", True) else \
+                            "The voice chosen is not here. The Setup page says why."
             except Exception as exc:                    # noqa: BLE001 - Test voice must always come back
                 tested_words = f"Test voice failed: {type(exc).__name__}"
             finally:
@@ -1562,6 +1599,9 @@ def main(first_lines=(), started=None) -> None:
             except queue.Empty:
                 break
             if kind == "voice":                          # sent live: no Restart needed for it
+                voice_out["n"] = max(0, voice_out["n"] - 1)
+                if isinstance(answer, dict) and answer.get("ok"):   # the race engineer has saved it
+                    voice_seen.update({k: x for k, x in what["sent"].items() if k in ("engine", "speaker", "speed")})
                 if isinstance(answer, dict) and answer.get("ok") and started_with:
                     started_with["voice"] = {k: what[k] for k in ("engine", "speaker", "speed")}
                     if "traffic" in what:                # (not sent in Track Guide Mode: voice_now)
@@ -1590,6 +1630,9 @@ def main(first_lines=(), started=None) -> None:
         if closing.is_set():                             # Install or Go back: the updater's program has it now
             on_close()
             return
+        if time.monotonic() - upd_view.get("voice_at", -9.0) > 1.5:
+            upd_view["voice_at"] = time.monotonic()
+            follow_voice()
         running = engine.running
         start_btn.config(text="Stop" if running else "Start")
         restart_btn.state(["!disabled"] if running else ["disabled"])

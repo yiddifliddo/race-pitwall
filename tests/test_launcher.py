@@ -1133,12 +1133,37 @@ class TestVoiceTests(unittest.TestCase):
         self.assertEqual(launcher.TEST_LINE, "Race engineer voice check. Box this lap.")
         self.assertTrue(sp.closed)
 
-    def test_piper_missing_is_said_by_windows(self):
+    def test_piper_missing_is_said_in_words_never_by_windows(self):
         with mock.patch.object(launcher, "find_piper", return_value=(None, "not set up")):
             words = launcher.say_test({"engine": "piper"}, make_speaker=FakeSpeaker, sleep=lambda s: None)
-        self.assertIn("not set up", words)
-        self.assertEqual(FakeSpeaker.made[0].args["engine"], "windows")
-        self.assertTrue(FakeSpeaker.made[0].closed)
+        self.assertEqual(words, "The Piper voice is not here (not set up).")
+        self.assertEqual(FakeSpeaker.made, [])
+
+    def test_piper_not_loading_is_said_in_words_never_by_windows(self):
+        def stuck(**kw):
+            sp = FakeSpeaker(**kw)
+            sp.warm = lambda: None
+            sp.piper.state = "failed"
+            return sp
+        with mock.patch.object(launcher, "find_piper", return_value=(["helper.exe"], "")):
+            words = launcher.say_test({"engine": "piper"}, make_speaker=stuck, sleep=lambda s: None)
+        self.assertEqual(words, "The Piper voice did not load in time.")
+        self.assertEqual((FakeSpeaker.made[0].said, FakeSpeaker.made[0].closed), ([], True))
+
+    def test_a_line_not_said_is_not_called_tested(self):
+        def loses(**kw):
+            sp = FakeSpeaker(**kw)
+            sp.say = lambda text, urgent=True: sp.on_event(None, "dropped", {}) or True
+            return sp
+        with mock.patch.object(launcher, "find_piper", return_value=(["helper.exe"], "")):
+            words = launcher.say_test({"engine": "piper"}, make_speaker=loses, sleep=lambda s: None)
+        self.assertEqual(words, "The voice did not say the line.")
+
+    def test_a_voice_picked_on_the_setup_page_is_news_to_the_window(self):
+        seen = {"engine": "piper", "speaker": "p254", "speed": 0.85}
+        self.assertEqual(launcher.voice_news({**seen, "speaker": "p228"}, seen), {"speaker": "p228"})
+        self.assertEqual(launcher.voice_news(seen, seen), {})
+        self.assertEqual(launcher.voice_news({}, seen), {})
 
     def test_no_voice_at_all(self):
         def none(**kw):
@@ -1952,6 +1977,53 @@ class SetupWindowTests(TempSettings):
         self.assertGreaterEqual(seen["asked"], 2)
         self.assertTrue(seen["shown"])
         self.assertFalse(seen["line"])
+
+    def test_a_voice_picked_on_the_setup_page_is_shown_and_never_put_back(self):
+        from race_engineer.voice import save_voice, saved_voice
+        save_voice(self.path, engine="piper", speaker="p254", speed=0.85)
+
+        def drive(root, seen):
+            self.button(root, "Start").invoke()
+            pump(root, lambda: bool(FakeEngine.starts))
+            save_voice(self.path, speaker="p228")              # the Setup page, in the race engineer
+            seen["shown"] = pump(root, lambda: any(
+                w.winfo_class() == "TCombobox" and w.get().startswith("p228") for w in all_widgets(root)), 6.0)
+            pump(root, lambda: False, 0.7)
+            seen["note"] = " ".join(w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel")
+            save_voice(self.path, speaker="p260")              # and once more, just before a Restart
+            self.button(root, "Restart").invoke()
+            pump(root, lambda: len(FakeEngine.starts) >= 2)
+            seen["after_restart"] = saved_voice(self.path)["speaker"]
+        seen = self.run_window(drive)
+        self.assertTrue(seen["shown"])
+        self.assertNotIn("Settings changed", seen["note"])
+        self.assertEqual(seen["after_restart"], "p260")
+        self.assertEqual(saved_voice(self.path)["speaker"], "p260")
+
+    def test_a_setup_page_voice_is_followed_after_a_choice_here_that_changed_nothing_saved(self):
+        # "auto" goes to the race engineer as "piper", which is what is saved already.
+        from race_engineer.voice import save_voice
+        save_voice(self.path, engine="piper", speaker="p254", speed=0.85)
+
+        def engine_box(root):
+            return next(w for w in all_widgets(root) if w.winfo_class() == "TCombobox"
+                        and w.get() in launcher.ENGINES.values())
+
+        def drive(root, seen):
+            box = engine_box(root)
+            self.button(root, "Start").invoke()
+            box.set(launcher.ENGINES["auto"])
+            seen["sent"] = pump(root, lambda: bool(self.posts))
+            pump(root, lambda: False, 0.6)                 # its answer back on the window's thread
+            box.set(launcher.ENGINES["windows"])
+            self.button(root, "Restart").invoke()          # before that choice is sent: saved by the Restart
+            pump(root, lambda: False, 1.2)
+            save_voice(self.path, engine="piper")          # the Setup page
+            seen["followed"] = pump(root, lambda: box.get() == launcher.ENGINES["piper"], 6.0)
+        with mock.patch.object(launcher, "piper_ready", return_value=True):
+            seen = self.run_window(drive)
+        self.assertTrue(seen["sent"])
+        self.assertTrue(seen["followed"])
 
     def test_a_refused_voice_stays_in_the_note(self):
         self.answer = {"error": "Piper voice not available"}

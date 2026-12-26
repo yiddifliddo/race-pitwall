@@ -278,7 +278,7 @@ The differences that cannot go, and why:
   included in this build" only in the download.
 - **The Piper voice** is built into the download (`voice\`); from source it is
   set up once with `python tools/setup_voice.py`, and until then the Setup page
-  says so and the Windows voice speaks.
+  says so, and the Windows voice speaks unless a Piper voice was picked.
 - **Updates.** The download can fetch and put in a new version by itself, so
   its update choice has **Fetch new versions for me**, and its update row has
   Download, Install and Go back. A source folder (a git checkout) is never
@@ -304,7 +304,7 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | Data source | Simulator (`--source sim`) | Whichever live game is running (`--source auto`); the 0.2.0 build used `--source lmu` |
 | Other PCs | Not allowed unless `--lan` | Allowed; `--no-lan` turns it off |
 | Spoken calls | Off in the simulator, on with the live game | On (live game); off in the demo |
-| Piper voice | `.venv-voice\Scripts\python.exe` runs `race_engineer\voice_helper.py`, voice in `voices\en_GB-vctk-medium\` (after `python tools\setup_voice.py`); else the Windows voice | `voice\RaceEngineerVoice.exe`, voice in `voice\en_GB-vctk-medium\`; else the Windows voice |
+| Piper voice | `.venv-voice\Scripts\python.exe` runs `race_engineer\voice_helper.py`, voice in `voices\en_GB-vctk-medium\` (after `python tools\setup_voice.py`); else the Windows voice (with "auto" picked) | `voice\RaceEngineerVoice.exe`, voice in `voice\en_GB-vctk-medium\`; else the Windows voice (with "auto" picked) |
 | `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
 | On an error | Python prints the error and exits. A start window that cannot open (`Race Engineer.pyw`) says so in the same small box as the download's, with `python run.py --source auto --lan` as the way round it | The console race engineer's window stays open with "Press Enter to close this window." so the tester can read it. A start window that cannot open says so in a small box of its own, with `RaceEngineer.exe --server` as the way round it |
@@ -563,7 +563,7 @@ because the same packing method is also used by real malware. This app also
 starts two hidden processes for the spoken calls (the voice program
 `voice\RaceEngineerVoice.exe`, and PowerShell for the Windows voice), which
 behaviour-based scanners may notice. If the voice program is blocked, the calls
-fall back to the Windows voice. If a tester's antivirus blocks or deletes
+are not spoken until the Windows voice is picked. If a tester's antivirus blocks or deletes
 either exe:
 
 - Do not ask testers to turn their antivirus off.

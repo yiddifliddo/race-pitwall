@@ -697,56 +697,30 @@ class FindingsTests(unittest.TestCase):
         ann.pump()
         self.assertEqual(player.started, ["box this lap"])
 
-    def test_no_windows_voice_reports_the_line_dropped(self):
+    def test_no_windows_voice_there_is_no_voice(self):
         class NoWin:
             available = False
 
+        sp = Speaker(on=True, windows=NoWin(), piper=PiperVoice(None))
+        self.assertFalse(sp.available)
+        self.assertFalse(sp.say("Box this lap.", cid=1))
+
+    def test_a_line_kept_for_the_piper_voice_is_held_and_never_the_windows_voices(self):
         events = []
-        sp = Speaker(on=True, windows=NoWin(), piper=PiperVoice(["voice"], popen=lambda *a, **k: (_ for _ in ()).throw(OSError("no"))))
+        piper = PiperVoice(["voice"], popen=lambda *a, **k: (_ for _ in ()).throw(OSError("no")), timers=False)
+        sp = Speaker(on=True, piper=piper)
         sp.set_engine("piper")
         sp.on_event = lambda line, status, info: events.append((status, info.get("voice"), info.get("why")))
         sp.say("Box this lap.", cid=1)
-        self.assertEqual(events, [("dropped", "windows", "no voice")])
-
-    def test_queued_names_the_voice_that_takes_the_line(self):
-        events = []
-
-        class Win:
-            available = True
-
-            def set_speed(self, s):
-                pass
-
-            def prepare(self, line):
-                return line
-
-            def start(self, line):
-                pass
-
-            def busy(self):
-                return False
-
-            def stop(self):
-                pass
-
-        # Piper chosen but not ready (it cannot start): the Windows voice takes the line.
-        piper = PiperVoice(["voice"], popen=lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
-        sp = Speaker(on=True, windows=Win(), piper=piper)
-        sp.set_engine("piper")
-        sp.on_event = lambda line, status, info: events.append((status, info.get("voice")))
-        sp.say("Box this lap.", cid=1)
-        end = time.monotonic() + 5
-        while ("done", "windows") not in events and time.monotonic() < end:
-            time.sleep(0.02)
+        self.assertEqual(events, [("held", "piper", "the voice helper did not start: no")])
+        self.assertIsNone(sp._windows)
         sp.close()
-        self.assertEqual(events[0], ("queued", "windows"))
-        self.assertNotIn(("queued", "piper"), events)
 
     def test_the_voices_reasons_are_short_and_hold_nothing_of_the_pc(self):
         from race_engineer.radiolog import short_reason
         ev = Events()
         line = Line("Box this lap.", True, 0.0, cid=3)
-        ev.log.voice_event(line, "fallback", {"why": "the voice helper failed: cannot load the voice from "
+        ev.log.voice_event(line, "held", {"why": "the voice helper failed: cannot load the voice from "
                                                     "C:\\Users\\someone\\Downloads\\voice: bad file"})
         ev.log.voice_event(line, "error", {"error": "OSError: [Errno 2] C:\\Users\\someone\\x.wav"})
         self.assertEqual([r.get("why") or r.get("error") for r in ev.rows], ["the voice helper failed", "OSError"])

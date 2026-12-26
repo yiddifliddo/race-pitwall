@@ -167,14 +167,14 @@ function drawVoice(v, fromPost) {
   const piper = (v.engines || []).includes('piper'), sel = $('v-voice'), spd = $('v-speed');
   if (document.activeElement !== sel) {
     const current = v.engine === 'piper' ? 'piper:' + v.speaker : 'windows:';
-    options(sel, VOICES.filter(([k]) => piper || !k.startsWith('piper:')), current);
+    options(sel, VOICES.filter(([k]) => piper || k === current || !k.startsWith('piper:')), current);
   }
   if (document.activeElement !== spd) options(spd, SPEEDS, v.speed);
   $('v-state').textContent = v.engine !== 'piper' ? '' : { ready: 'Piper loaded', starting: 'Piper loading…',
     failed: 'Piper stopped', off: 'Piper loads when the voice is on' }[v.helper] || '';
   const notes = [];
   if (!v.on) notes.push('Switch the voice on from the pit screen.');
-  if (v.engine === 'piper' && v.fallback) notes.push('Using the Windows voice for now: ' + v.fallback + '.');
+  if (v.waiting) notes.push('The calls wait for this voice: ' + v.waiting + '.');
   if (!piper && v.piper_problem) notes.push('Piper voice: ' + v.piper_problem + '.');
   $('v-note').textContent = notes.join(' ');
 }

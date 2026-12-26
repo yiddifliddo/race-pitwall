@@ -141,7 +141,7 @@ class RuleTests(unittest.TestCase):
         for why in ("a newer call came", "past the pit entry", "the car is in the pit lane",
                     "the lap it was for is over", "session over", "no voice", None):
             self.assertFalse(lost_line("dropped", why), why)
-        for status in ("done", "playing", "queued", "error", "fallback"):
+        for status in ("done", "playing", "queued", "error", "held"):
             self.assertFalse(lost_line(status, "stale"))
 
     def test_the_piper_helper_cutting_its_info_lines_for_the_other_voice_loses_them(self):

@@ -48,9 +48,9 @@ flowchart LR
     ENG -- "one line per lap" --> LOGS[("logs/(track)/*.jsonl")]
 
     STATE --> CALLS["PitCalls.update()"]
-    CALLS -- "calls, urgent or info" --> SPEAK["Speaker (voice.py)<br/>wording, queue, fallback"]
+    CALLS -- "calls, urgent or info" --> SPEAK["Speaker (voice.py)<br/>wording, queue"]
     SPEAK -- "JSON lines on a pipe" --> PIPER["Piper voice helper<br/>(voice_helper.py, own process)"]
-    SPEAK -- "fallback, or chosen" --> WIN["Windows voice<br/>hidden PowerShell process"]
+    SPEAK -- "when chosen" --> WIN["Windows voice<br/>hidden PowerShell process"]
 
     STATE --> APP["App<br/>(pre-encoded JSON)"]
     APP --> HTTP["HTTP server :8765"]
@@ -85,7 +85,7 @@ In words:
    each one urgent (a pit call, the tyre calls included) or not (a gap, sector
    or weather line). The **Speaker** words the figures
    for speech and says them in the Piper voice, through its helper process, or
-   in Windows' own voice, which also takes any line the helper cannot say.
+   in Windows' own voice: whichever is chosen, and never the other.
 4. **App** keeps the latest state as ready-made JSON; the **HTTP server** hands
    it to the pages, which ask for it four times a second.
 5. Each completed lap is written to a **lap log**, with its conditions;
@@ -286,8 +286,9 @@ option given on the command line (`--voice-engine`, `--voice-speaker`,
 `p254`, `0.85`). `voice.find_piper()` finds the helper (packaged:
 `voice\RaceEngineerVoice.exe`; from source: `.venv-voice\Scripts\python.exe`
 running `race_engineer\voice_helper.py`, with `voices\en_GB-vctk-medium`). A
-saved choice that no longer fits (`piper` with no Piper voice, a speaker the
-voice does not have) falls back quietly, with the reason in the state. On the
+saved `piper` with no Piper voice stays as chosen: there is no voice, never the
+other one, and the console and the state say why. A saved speaker the voice does
+not have gives the default one. On the
 command line, `--voice-engine piper` with no Piper voice, a `--voice-speaker`
 that is not `p` and three figures or not in the voice, or a `--voice-speed`
 outside 0.6 to 1.3 stops with an error. `--gap-calls on|off` and
@@ -3264,18 +3265,29 @@ Standard library only. Everything about saying a call:
   follows the speed (`windows_rate()`: Rate 1 at 0.85, as before; 0 at 0.75; 2
   at 1.0).
 - `PiperVoice`: the app's side of the helper. It starts the helper, sends it
-  lines and reads its answers. A watch thread checks it every 0.5 s: not ready
-  within 10 s, a line not taken within 3 s, or nothing started or ended for 5 s
-  after the current line should have ended, and the helper is stopped (killed)
-  and every line it still had is handed back (`on_lost`). It is started again at
-  most once a minute.
-- `Speaker`: the one the app uses. With the Piper voice chosen, each line goes
-  to the helper when it is ready; otherwise (missing, loading, failed) to the
-  Windows voice at once, with the reason in `fallback`. `status()` clears
-  `fallback` once the helper is ready and the Windows voice is idle. While the Windows voice
-  still has lines, new lines join its queue, and the Windows voice waits while
-  the helper still has lines (its `gate`), so only one voice talks at a time and
-  the order is kept. An urgent line given to the Windows voice tells the helper
+  lines and reads its answers. A watch thread checks it every 0.5 s (`check()`,
+  then `on_tick`): not ready within 30 s, a line not taken within 5 s, or nothing
+  started or ended for 12 s (`STALL_INFO_S`) after the current line should have
+  ended, or for 8 s (`STALL_S`) while it has an urgent or traffic line, counted
+  from when that line was sent if later (`_stalled()`); then the helper is
+  stopped (killed) and every line it still had is handed back (`on_lost`). While
+  `keep` is set (Piper is the voice chosen) the watch starts it again: at once,
+  then 5, 15 and 60 s after its last start while it stops without having said a
+  line to the end (`RETRY_S`). The program is started with the lock free.
+- `Speaker`: the one the app uses. Only the voice chosen speaks. With Piper
+  chosen, a line goes to the helper when it is ready; until then it is kept in
+  `_held`, under the `Announcer`'s rules for waiting lines (`_tidy_held()`:
+  `line_limit()`, `until`, tags, an urgent line dropping the older info lines),
+  and `_flush()` hands them over, urgent first, when the helper gets ready, at
+  every watch and at every `set_moment()`. A line sent late carries what is left
+  of its limit. A line the helper failed or stopped on three times (`TRIES`) is dropped
+  (`UNSAYABLE`). A new voice, speaker or speed (`configure()`) takes every line not being
+  said yet (`give_back()`, `take_waiting()`).
+  `status()` says in `waiting` why the lines wait. The Windows voice's
+  `Announcer` waits while the helper still has lines (its `gate`), and kept lines
+  wait while the Windows voice is talking, so only one voice talks at a time when
+  the choice changes; with Windows chosen meanwhile, the kept lines are its
+  lines. An urgent line given to the Windows voice tells the helper
   to drop its info line (`{"drop_info": true}`). `set_moment(moment)`, every
   update from the app (`pitcalls.car_moment`), goes to the Windows voice's
   `Announcer` and to the helper (`{"moment": ...}`, only while it has a line
@@ -3287,8 +3299,8 @@ Standard library only. Everything about saying a call:
   switched off. `free()`: nothing being said or waiting by either voice (the
   info calls are handed over only then). `on_event(line, status, info)` hears
   every line's "queued", "playing", "done", "interrupted", "dropped", "error"
-  and "fallback", from either voice, with `voice` (the voice that really takes
-  it: "queued" is reported once the line is routed; a line with no voice to
+  and "held" (kept until the Piper voice is back), from either voice, with
+  `voice` (the voice that has it; a line with no voice to
   take it is "dropped", why "no voice"); a `Line` carries the call's number
   (`cid`), when its figures were read (`worded_at`) and the radio log it
   belongs to (`owner`). `last_worded_at`: the last line's `worded_at`, for the
@@ -3310,7 +3322,7 @@ default: the volume times 0.70) and put back after.
 - **Hooked to the voice's events.** `App._voice_event` (server.py), which hears
   every line's events from both voices (`Speaker.on_event`), hands each to
   `Ducker.voice_event(line.id, status)`: "playing" starts a line, "done",
-  "interrupted", "dropped", "error" and "fallback" end it. That call only puts
+  "interrupted", "dropped", "error" and "held" end it. That call only puts
   the event on a queue (never blocks, never raises), so the voice is never held
   up. A line whose end is never heard counts as ended after 180 s (a safety
   net: both voices always report a line's end).
@@ -3411,6 +3423,7 @@ The pipe, one JSON object a line, UTF-8:
 |---|---|
 | to the helper | `{"id": 7, "say": "Box this lap.", "speaker": "p254", "speed": 0.85, "urgent": true}` (words already worded by `spoken()`) |
 | to the helper | optional in a line: `"priority"` (0 to 2), `"stale_s"` (0.1 to 60), `"tag"`, `"until"` (`{"lap": 12, "at": 12.95, "track": true}`: dropped once the car is past that lap, that place or in the pit lane; values not valid are left out) |
+| to the helper | `{"cache": ["Box now.", ...], "speaker": "p254", "speed": 0.85}`: make these lines now and keep them, so they start at once when said; one at a time, and none is begun while a line is waiting, being made or being said |
 | to the helper | `{"drop_info": true}`: an urgent call is being said by the other voice; stop the info line |
 | to the helper | `{"moment": {"lap": 12, "frac": 0.81, "in_pit": false}}`: where the car is; a waiting line no longer true is dropped (`"dropped"`, why "past the pit entry", "the lap it was for is over" or "the car is in the pit lane") |
 | to the helper | `{"clear": "session over"}`: a new session; every line still waiting is dropped, the one being said finishes |
@@ -4049,9 +4062,9 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | `results-check` | `App.start()` via `Watcher.start()` (daemon) | Every 10 s, at background priority (`updater.background_mode()`): with races waiting and no game running and no session live, looks for their results files and checks them (results_xml.py); while a game runs, only finds the folder from the game's path (at most every 5 minutes). |
 | `started` | `when_ready()` (daemon) | Waits for the first poll pass, then writes `update\started.json` on a trial start. |
 | Updater programs (processes) | `Updater` and `at_start()` | `update\new\RaceEngineer.exe --self-test` (no window, idle priority), and `--apply-update`, which swaps the files, starts the new version on trial and watches for `started.json`. |
-| Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or the first line said while it is not running (at most once a minute after a failure) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |
-| `piper-out`, `piper-err`, `piper-watch` | `PiperVoice.start()` (daemon) | Read the helper's answers and its error output; check its timeouts every 0.5 s. |
-| Windows voice (process) | the first line the Windows voice says (chosen, or a fallback) | A hidden `powershell.exe` process using System.Speech `SpeakAsync`; reads `say`, `stop` and `rate` commands on its stdin and prints `done <id>`. |
+| Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or, after it has stopped, its watch (at once, then 5, 15 and 60 s after its last start) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |
+| `piper-out`, `piper-err`, `piper-watch` | `PiperVoice.start()` (daemon) | Read the helper's answers and its error output; the watch: its timeouts every 0.5 s, and starting it again when it has stopped. |
+| Windows voice (process) | the first line the Windows voice says (when chosen) | A hidden `powershell.exe` process using System.Speech `SpeakAsync`; reads `say`, `stop` and `rate` commands on its stdin and prints `done <id>`. |
 | `announcer`, `windows-voice` | the first line for the Windows voice (daemon) | Step the Windows voice's queue; read its `done` lines. |
 
 After start-up (the first `poll()` runs on the main thread inside `App`'s
@@ -4141,8 +4154,9 @@ update when the new session is a race at the plan's game and track.
   works fully without it. The Piper voice's engine (`sherpa_onnx`) is imported
   only by `voice_helper.py`, which runs as its own process with its own Python
   environment; no module of the app imports the helper (a test scans for this).
-- **A box call is never lost.** Anything the Piper helper cannot say goes to
-  Windows' own voice, and a pit call cuts in over a gap or sector line.
+- **Only the voice chosen speaks.** A call waits for a Piper helper that is
+  loading or has stopped, and never goes to Windows' own voice. A pit call cuts
+  in over a gap or sector line.
 - **Read-only on the game.** Shared memory is opened for reading only and the
   game's lock is never taken; the web API is only ever sent GET requests. Nothing
   is installed into the game.

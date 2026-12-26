@@ -356,7 +356,7 @@ class VoicePackagingTests(unittest.TestCase):
     def test_the_tester_is_told_about_the_voice(self):
         text = " ".join((PACKAGING / "READ ME.txt").read_text(encoding="utf-8").split())
         for words in ("THE VOICE", "voice\\ folder", "about 100 MB", "THIRD-PARTY-NOTICES.txt", "licences folder",
-                      "--voice-engine windows", "--voice-speed", "Windows voice says the calls instead"):
+                      "--voice-engine windows", "--voice-speed", "Only the voice you pick speaks"):
             self.assertIn(words, text)
 
     def test_the_voice_is_never_committed(self):

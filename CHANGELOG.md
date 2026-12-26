@@ -8,6 +8,23 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- The voice picked in the settings is the only one that speaks. The Windows
+  voice used to take over any call the Piper voice could not say (it was still
+  loading, slow, or had stopped); it never does now. The call waits, the Piper
+  voice is started again by itself, and it says the call if it is still true.
+  With Piper picked and its files missing there is no voice, and the Setup page
+  says so.
+- A voice picked on the Setup page is no longer put back to the old one by the
+  start window at the next Start or Restart, or when the window is closed: the
+  window now shows the voice picked there and keeps it.
+- Changing the voice changes the calls still waiting too.
+- The lines made ahead (Track Guide Mode's tips, the traffic and hazard calls)
+  now wait while there is a call to say, so they no longer slow it down.
+- In `/api/state`, `voice.fallback` is now `voice.waiting`: why the calls are
+  waiting for the voice picked. In the radio log, `fallback` is now `waiting`.
+
 ## [0.7.7] - 2026-12-24
 
 - Track Guide Mode, for learning a circuit in Le Mans Ultimate: pick "Track
